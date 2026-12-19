@@ -2,7 +2,7 @@ name: Publish runtime to crates.io
 
 on:
   push:
-    branches: [initial-version, main]
+    branches: [main]
 
 permissions:
   contents: read
@@ -38,39 +38,10 @@ jobs:
         if: steps.candidate.outputs.version != ''
         run: bash .github/scripts/verify-runtime-package.sh
 
-  bootstrap:
-    needs: verify
-    if: needs.verify.outputs.version == '0.1.0'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    environment: crates-io
-    env:
-      VERSION: ${{ needs.verify.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7.0.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Check that the first version can be published
-        id: registry
-        run: python3 .github/scripts/runtime-release.py check "$VERSION" --bootstrap
-
-      - name: Publish the first version
-        if: steps.registry.outputs.publish == 'true'
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_BOOTSTRAP_TOKEN }}
-        run: |
-          : "${CARGO_REGISTRY_TOKEN:?Set CRATES_IO_BOOTSTRAP_TOKEN in the crates-io environment secret and rerun this workflow}"
-          cargo publish -p n8n-rust-runtime --registry crates-io --locked
-
-      - name: Verify the published crate
-        if: steps.registry.outputs.publish == 'true'
-        run: python3 .github/scripts/runtime-release.py confirm "$VERSION"
-
   publish:
+    name: Publish with Trusted Publishing
     needs: verify
-    if: needs.verify.outputs.version != '' && needs.verify.outputs.version != '0.1.0'
+    if: needs.verify.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: crates-io

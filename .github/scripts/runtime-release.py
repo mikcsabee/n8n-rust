@@ -53,16 +53,14 @@ def candidate(before, after):
     runtime = next(package for package in packages if package["name"] == CRATE)
     version = runtime["version"]
     old_version, old_enabled = previous_package(before)
-    ref = os.environ["GITHUB_REF"]
-    first_release_from_feature = ref == "refs/heads/initial-version" and version == "0.1.0"
-    if runtime["publish"] != ["crates-io"] or (old_enabled and version == old_version and not first_release_from_feature):
+    if runtime["publish"] != ["crates-io"] or (old_enabled and version == old_version):
         print("The push does not enable crates.io publishing or change the runtime version.")
         return
 
-    if version == "0.1.0" and version in (index_entries() or {}):
+    if not old_enabled and version in (index_entries() or {}):
         print(f"{CRATE} {version} is already registered.")
         return
-    if ref == "refs/heads/main" and os.environ.get("GITHUB_REF_PROTECTED") != "true":
+    if os.environ.get("GITHUB_REF_PROTECTED") != "true":
         raise SystemExit("The main branch must be protected before publishing")
     append("GITHUB_OUTPUT", f"version={version}")
 
@@ -113,17 +111,15 @@ def record(version, entry):
     return True
 
 
-def check(version, bootstrap):
+def check(version):
     entries = index_entries()
-    if entries is not None and version in entries:
+    if entries is None:
+        raise SystemExit("The crate is absent from the index. Trusted Publishing requires an existing crate.")
+    if version in entries:
         if not record(version, entries[version]):
             raise SystemExit("The crate is indexed, but its archive is still unavailable. Rerun after propagation.")
         return
 
-    if bootstrap and entries is not None:
-        raise SystemExit("The crate name is already registered. Verify ownership and configure Trusted Publishing.")
-    if not bootstrap and entries is None:
-        raise SystemExit("The crate is absent from the index. Complete the first release before using Trusted Publishing.")
     append("GITHUB_OUTPUT", "publish=true")
 
 
@@ -145,14 +141,13 @@ def main():
     detect.add_argument("after")
     registry = modes.add_parser("check")
     registry.add_argument("version")
-    registry.add_argument("--bootstrap", action="store_true")
     verify = modes.add_parser("confirm")
     verify.add_argument("version")
     args = parser.parse_args()
     if args.mode == "candidate":
         candidate(args.before, args.after)
     elif args.mode == "check":
-        check(args.version, args.bootstrap)
+        check(args.version)
     else:
         confirm(args.version)
 
