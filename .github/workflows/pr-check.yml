@@ -1,0 +1,70 @@
+name: PR checks
+
+on:
+  push:
+    branches: [initial-version, main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+
+      - name: Fetch locked dependencies
+        run: |
+          cargo fetch --locked
+          npm ci --prefix packages/n8n-nodes-rust --ignore-scripts --no-audit --no-fund
+          npm ci --prefix tools/conformance --ignore-scripts --no-audit --no-fund
+          npm ci --prefix apps/n8n-rust-ui --ignore-scripts --no-audit --no-fund
+
+      - name: Validate with loopback networking only
+        run: |
+          # Keep the runner's user and its dependency caches inside the network namespace.
+          sudo --preserve-env=HOME,CARGO_HOME,RUSTUP_HOME,CARGO_PROFILE_DEV_DEBUG,CARGO_PROFILE_TEST_DEBUG \
+            unshare --net --fork bash -e -c '
+              ip link set lo up
+              exec setpriv --reuid "$SUDO_UID" --regid "$SUDO_GID" --init-groups -- env "PATH=$1" bash -euo pipefail -s
+            ' bash "$PATH" <<'CHECKS'
+          export CARGO_NET_OFFLINE=true
+          export npm_config_offline=true
+
+          npm --prefix packages/n8n-nodes-rust run build
+          npm --prefix tools/conformance run build
+          cargo build --locked --workspace
+          target/debug/n8n-rust --project n8n-rust.example.toml project describe --json
+          target/debug/n8n-rust --project n8n-rust.example.toml compile --check --json
+          target/debug/n8n-rust --project n8n-rust.example.toml replay --flow parcel --scenario default --trace --json
+          target/debug/n8n-rust --project n8n-rust.example.toml run --engine rust --flow parcel --scenario default --json
+
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace -- --include-ignored
+          cargo test --locked -p n8n-rust-runtime
+          cargo test --locked -p n8n-rust-runtime --no-default-features
+          cargo test --locked -p n8n-rust-runtime --no-default-features --features testing
+          cargo test --locked -p n8n-rust-runtime --no-default-features --features openrouter
+          cargo test --locked -p n8n-rust-runtime --no-default-features --features openrouter,testing
+
+          npm --prefix packages/n8n-nodes-rust test
+          npm --prefix tools/conformance test
+          npm --prefix apps/n8n-rust-ui run check
+          npm --prefix apps/n8n-rust-ui run lint
+          npm --prefix apps/n8n-rust-ui run build
+          npm --prefix apps/n8n-rust-ui test
+          git diff --exit-code
+          CHECKS
