@@ -45,7 +45,7 @@ def previous_package(commit):
     return package["version"], publish is True or (isinstance(publish, list) and "crates-io" in publish)
 
 
-def candidate(before, after, dry_run=False):
+def candidate(before, after):
     if command("git", "rev-parse", "HEAD") != after:
         raise SystemExit("The checkout does not match the push commit")
     subprocess.run(["git", "merge-base", "--is-ancestor", before, after], check=True)
@@ -53,15 +53,18 @@ def candidate(before, after, dry_run=False):
     runtime = next(package for package in packages if package["name"] == CRATE)
     version = runtime["version"]
     old_version, old_enabled = previous_package(before)
-    if runtime["publish"] == ["crates-io"] and (not old_enabled or version != old_version):
-        if dry_run:
-            print(f"Dry run detected a release candidate for {CRATE} {version}.")
-            return
-        if os.environ.get("GITHUB_REF_PROTECTED") != "true":
-            raise SystemExit("The release branch must be protected before publishing")
-        append("GITHUB_OUTPUT", f"version={version}")
-    else:
+    ref = os.environ["GITHUB_REF"]
+    first_release_from_feature = ref == "refs/heads/initial-version" and version == "0.1.0"
+    if runtime["publish"] != ["crates-io"] or (old_enabled and version == old_version and not first_release_from_feature):
         print("The push does not enable crates.io publishing or change the runtime version.")
+        return
+
+    if version == "0.1.0" and version in (index_entries() or {}):
+        print(f"{CRATE} {version} is already registered.")
+        return
+    if ref == "refs/heads/main" and os.environ.get("GITHUB_REF_PROTECTED") != "true":
+        raise SystemExit("The main branch must be protected before publishing")
+    append("GITHUB_OUTPUT", f"version={version}")
 
 
 def download(url):
@@ -140,7 +143,6 @@ def main():
     detect = modes.add_parser("candidate")
     detect.add_argument("before")
     detect.add_argument("after")
-    detect.add_argument("--dry-run", action="store_true", help="Report the candidate without enabling an upload")
     registry = modes.add_parser("check")
     registry.add_argument("version")
     registry.add_argument("--bootstrap", action="store_true")
@@ -148,7 +150,7 @@ def main():
     verify.add_argument("version")
     args = parser.parse_args()
     if args.mode == "candidate":
-        candidate(args.before, args.after, args.dry_run)
+        candidate(args.before, args.after)
     elif args.mode == "check":
         check(args.version, args.bootstrap)
     else:

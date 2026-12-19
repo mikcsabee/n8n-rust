@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-n8n-rust-runtime-${{ github.ref }}
+  group: publish-n8n-rust-runtime
   queue: max
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -32,27 +32,22 @@ jobs:
         id: candidate
         env:
           BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          if [[ "$GITHUB_REF" == 'refs/heads/initial-version' ]]; then
-            python3 .github/scripts/runtime-release.py candidate "$BEFORE_SHA" "$GITHUB_SHA" --dry-run
-          else
-            python3 .github/scripts/runtime-release.py candidate "$BEFORE_SHA" "$GITHUB_SHA"
-          fi
+        run: python3 .github/scripts/runtime-release.py candidate "$BEFORE_SHA" "$GITHUB_SHA"
 
       - name: Verify the runtime crate package
-        if: github.ref == 'refs/heads/initial-version' || steps.candidate.outputs.version != ''
+        if: steps.candidate.outputs.version != ''
         run: bash .github/scripts/verify-runtime-package.sh
 
   bootstrap:
     needs: verify
-    if: github.ref == 'refs/heads/main' && needs.verify.outputs.version == '0.1.0'
+    if: needs.verify.outputs.version == '0.1.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: crates-io
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -66,7 +61,7 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_BOOTSTRAP_TOKEN }}
         run: |
-          : "${CARGO_REGISTRY_TOKEN:?Set the crates-io environment bootstrap secret before merging the first release PR}"
+          : "${CARGO_REGISTRY_TOKEN:?Set CRATES_IO_BOOTSTRAP_TOKEN in the crates-io environment secret and rerun this workflow}"
           cargo publish -p n8n-rust-runtime --registry crates-io --locked
 
       - name: Verify the published crate
@@ -75,7 +70,7 @@ jobs:
 
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main' && needs.verify.outputs.version != '' && needs.verify.outputs.version != '0.1.0'
+    if: needs.verify.outputs.version != '' && needs.verify.outputs.version != '0.1.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: crates-io
@@ -85,7 +80,7 @@ jobs:
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@v7.0.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -97,7 +92,7 @@ jobs:
       - name: Authenticate to crates.io
         id: auth
         if: steps.registry.outputs.publish == 'true'
-        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+        uses: rust-lang/crates-io-auth-action@v1.0.5
 
       - name: Publish the runtime
         if: steps.registry.outputs.publish == 'true'
