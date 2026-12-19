@@ -34,20 +34,7 @@ jobs:
 
       - name: Verify the runtime crate package
         shell: bash
-        run: |
-          version=$(cargo metadata --locked --no-deps --format-version 1 \
-            | jq -er '.packages[] | select(.name == "n8n-rust-runtime") | .version')
-          package="n8n-rust-runtime-$version"
-          cargo package --locked -p n8n-rust-runtime --list
-          cargo package --locked -p n8n-rust-runtime
-          cargo publish -p n8n-rust-runtime --registry crates-io --locked --dry-run
-
-          unpacked=$(mktemp -d "$RUNNER_TEMP/n8n-rust-runtime.XXXXXX")
-          tar -xzf "target/package/$package.crate" -C "$unpacked"
-          cmp LICENSE "$unpacked/$package/LICENSE"
-          manifest="$unpacked/$package/Cargo.toml"
-          cargo test --locked --manifest-path "$manifest" --target-dir target
-          cargo test --locked --manifest-path "$manifest" --target-dir target --no-default-features
+        run: bash .github/scripts/verify-runtime-package.sh
 
       - name: Validate with loopback networking only
         run: |

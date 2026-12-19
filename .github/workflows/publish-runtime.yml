@@ -1,0 +1,110 @@
+name: Publish runtime to crates.io
+
+on:
+  push:
+    branches: [initial-version, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-n8n-rust-runtime-${{ github.ref }}
+  queue: max
+
+jobs:
+  verify:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.candidate.outputs.version }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Identify the release version
+        id: candidate
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [[ "$GITHUB_REF" == 'refs/heads/initial-version' ]]; then
+            python3 .github/scripts/runtime-release.py candidate "$BEFORE_SHA" "$GITHUB_SHA" --dry-run
+          else
+            python3 .github/scripts/runtime-release.py candidate "$BEFORE_SHA" "$GITHUB_SHA"
+          fi
+
+      - name: Verify the runtime crate package
+        if: github.ref == 'refs/heads/initial-version' || steps.candidate.outputs.version != ''
+        run: bash .github/scripts/verify-runtime-package.sh
+
+  bootstrap:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.outputs.version == '0.1.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: crates-io
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check that the first version can be published
+        id: registry
+        run: python3 .github/scripts/runtime-release.py check "$VERSION" --bootstrap
+
+      - name: Publish the first version
+        if: steps.registry.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_BOOTSTRAP_TOKEN }}
+        run: |
+          : "${CARGO_REGISTRY_TOKEN:?Set the crates-io environment bootstrap secret before merging the first release PR}"
+          cargo publish -p n8n-rust-runtime --registry crates-io --locked
+
+      - name: Verify the published crate
+        if: steps.registry.outputs.publish == 'true'
+        run: python3 .github/scripts/runtime-release.py confirm "$VERSION"
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.outputs.version != '' && needs.verify.outputs.version != '0.1.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check the release version on crates.io
+        id: registry
+        run: python3 .github/scripts/runtime-release.py check "$VERSION"
+
+      - name: Authenticate to crates.io
+        id: auth
+        if: steps.registry.outputs.publish == 'true'
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+
+      - name: Publish the runtime
+        if: steps.registry.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish -p n8n-rust-runtime --registry crates-io --locked
+
+      - name: Verify the published crate
+        if: steps.registry.outputs.publish == 'true'
+        run: python3 .github/scripts/runtime-release.py confirm "$VERSION"
