@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "aliases": {
+    "n8n-nodes-rust.booleanParse": "n8n-nodes-base.booleanParse",
+    "n8n-nodes-rust.callback": "n8n-nodes-base.callback",
+    "n8n-nodes-rust.mdprompt": "n8n-nodes-base.mdprompt",
+    "n8n-nodes-rust.openRouterDecision": "n8n-nodes-base.openRouterDecision"
+  }
+}

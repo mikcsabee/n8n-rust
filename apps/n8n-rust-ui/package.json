@@ -1,0 +1,42 @@
+{
+  "name": "n8n-rust-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": ["build", "!build/**/*.map", "scripts"],
+  "scripts": {
+    "dev": "vite dev --configLoader runner",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "lint": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "build": "vite build --configLoader runner",
+    "start": "node scripts/launch.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "lucide-svelte": "0.511.0",
+    "rehype-stringify": "10.0.1",
+    "remark-parse": "11.0.0",
+    "remark-rehype": "11.1.2",
+    "shiki": "3.21.0",
+    "smol-toml": "1.4.2",
+    "socket.io": "4.8.3",
+    "socket.io-client": "4.8.3",
+    "spinkit": "2.0.1",
+    "unified": "11.0.5"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-node": "5.4.0",
+    "@sveltejs/kit": "2.49.4",
+    "@sveltejs/vite-plugin-svelte": "5.1.1",
+    "@tailwindcss/vite": "4.1.18",
+    "@types/node": "22.19.5",
+    "svelte": "5.46.1",
+    "svelte-check": "4.3.5",
+    "tailwindcss": "4.1.18",
+    "typescript": "5.9.3",
+    "vite": "6.4.1"
+  }
+}

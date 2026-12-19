@@ -1,0 +1,46 @@
+{
+  "parcel": {
+    "defaults": {
+      "text": "true",
+      "prompts": "parcel.md"
+    },
+    "fields": [
+      {
+        "name": "text",
+        "required": true,
+        "ty": "string"
+      },
+      {
+        "name": "prompts",
+        "required": true,
+        "ty": "string"
+      }
+    ]
+  },
+  "routing": {
+    "defaults": {
+      "express": true
+    },
+    "fields": [
+      {
+        "name": "express",
+        "required": true,
+        "ty": "boolean"
+      }
+    ]
+  },
+  "survey": {
+    "defaults": {
+      "state": {
+        "delivered": true
+      }
+    },
+    "fields": [
+      {
+        "name": "state",
+        "required": true,
+        "ty": "json"
+      }
+    ]
+  }
+}

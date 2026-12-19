@@ -1,0 +1,25 @@
+[package]
+name = "n8n-rust-runtime"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+default = ["openrouter"]
+openrouter = ["dep:bytes", "dep:reqwest", "dep:rig-core", "dep:rig-reqwest"]
+testing = ["dep:axum", "tokio/net"]
+
+[dependencies]
+async-trait = "0.1"
+axum = { version = "0.8", optional = true }
+bytes = {version="1",optional=true}
+regex = "1"
+reqwest = { workspace = true, optional = true }
+rig-core = { version = "0.47", default-features = false, features = ["reqwest", "rustls"], optional = true }
+rig-reqwest = { version = "0.47", default-features = false, features = ["rustls"], optional = true }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid = { version = "1", features = ["v4", "serde"] }

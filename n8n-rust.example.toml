@@ -1,0 +1,27 @@
+schema = 1
+project_root = "."
+workflows = "examples/flows"
+prompts = "examples/flows"
+labs = "examples/flows/lab"
+
+[compile]
+output = "examples/generated"
+
+[conformance]
+cases = "examples/conformance/cases"
+
+[[flows]]
+slug = "parcel"
+label = "Parcel check"
+compile = true
+lab = true
+
+[[flows]]
+slug = "routing"
+label = "Parcel routing"
+compile = true
+
+[[flows]]
+slug = "survey"
+label = "Delivery survey"
+compile = true

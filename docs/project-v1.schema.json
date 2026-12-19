@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "n8n-rust project TOML v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "project_root": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workflows": {
+      "type": "string",
+      "minLength": 1
+    },
+    "prompts": {
+      "type": "string",
+      "minLength": 1
+    },
+    "labs": {
+      "type": "string",
+      "minLength": 1
+    },
+    "compile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "output": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "output"
+      ]
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "binary": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": [
+        "package",
+        "binary"
+      ]
+    },
+    "conformance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cases": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "cases"
+      ]
+    },
+    "n8n": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "minLength": 1
+        },
+        "api_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": []
+    },
+    "flows": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "compile": {
+            "type": "boolean"
+          },
+          "lab": {
+            "type": "boolean"
+          },
+          "runner": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "package": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "binary": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+$"
+              }
+            },
+            "required": [
+              "package",
+              "binary"
+            ]
+          },
+          "conformance": {
+            "type": "boolean"
+          },
+          "sync_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "webhook": {
+            "type": "string",
+            "minLength": 1
+          },
+          "webhook_response": {
+            "enum": [
+              "single_item_array",
+              "object",
+              "full_array"
+            ]
+          },
+          "input_contract": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hosted_prompt_prefix": {
+            "type": "string",
+            "minLength": 1
+          },
+          "compare_ignore": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(|/)"
+            }
+          }
+        },
+        "required": [
+          "slug",
+          "label",
+          "compile"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "project_root",
+    "workflows",
+    "prompts",
+    "labs",
+    "compile",
+    "conformance",
+    "flows"
+  ]
+}

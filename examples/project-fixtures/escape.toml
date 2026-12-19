@@ -1,0 +1,13 @@
+schema=1
+project_root="."
+workflows="flows"
+prompts="flows"
+labs="flows/lab"
+[compile]
+output="../outside"
+[conformance]
+cases="cases"
+[[flows]]
+slug="parcel"
+label="A"
+compile=true

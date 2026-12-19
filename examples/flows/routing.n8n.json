@@ -1,0 +1,215 @@
+{
+  "name": "routing",
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "routing-0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "routing-1",
+      "name": "Inputs",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\"express\":true}"
+      },
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "id": "routing-2",
+      "name": "Priority",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.express }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      },
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "id": "routing-3",
+      "name": "Air",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "name": "route",
+              "value": "air",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "id": "routing-4",
+      "name": "Ground",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "name": "route",
+              "value": "ground",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "id": "routing-5",
+      "name": "Notify",
+      "type": "n8n-nodes-base.callback",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "id": "routing-6",
+      "name": "Dispatch",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "name": "route-name",
+              "value": "={{ $json.route }}",
+              "type": "string"
+            },
+            {
+              "name": "gen",
+              "value": "scheduled",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "position": [
+        1440,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inputs": {
+      "main": [
+        [
+          {
+            "node": "Priority",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Priority": {
+      "main": [
+        [
+          {
+            "node": "Air",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ground",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Air": {
+      "main": [
+        [
+          {
+            "node": "Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ground": {
+      "main": [
+        [
+          {
+            "node": "Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify": {
+      "main": [
+        [
+          {
+            "node": "Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

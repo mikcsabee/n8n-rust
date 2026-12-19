@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/n8n-rust-runtime",
+    "crates/n8n-rust-compiler",
+    "crates/n8n-rust-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+n8n-rust-runtime = { path = "crates/n8n-rust-runtime", version = "0.1.0", default-features = false }
+n8n-rust-compiler = { path = "crates/n8n-rust-compiler", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+
+# Use the same parser and AST versions for workflow expressions and lab variables.
+oxc_allocator = "0.160"
+oxc_ast = "0.160"
+oxc_parser = "0.160"
+oxc_span = "0.160"
+oxc_str = "0.160"

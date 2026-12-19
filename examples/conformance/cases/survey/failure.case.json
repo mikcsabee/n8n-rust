@@ -1,0 +1,13 @@
+{
+  "inputs": {},
+  "responses": [
+    {
+      "path": "/api/alpha/decisions",
+      "status": 400,
+      "body": {
+        "error": "Rejected survey"
+      }
+    }
+  ],
+  "expectedFailureNode": "Assess"
+}

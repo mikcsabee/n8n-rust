@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "tested": {
+    "n8n-nodes-base.manualTrigger@1": {},
+    "n8n-nodes-base.set@3.4": {
+      "mode": "manual",
+      "includeOtherFields": false
+    },
+    "n8n-nodes-base.if@2.3": {
+      "looseTypeValidation": false,
+      "options": {}
+    },
+    "n8n-nodes-base.mdprompt@1": {
+      "mode": "load"
+    },
+    "n8n-nodes-base.booleanParse@1": {},
+    "n8n-nodes-base.callback@1": {},
+    "n8n-nodes-base.openRouterDecision@1": {
+      "options": {}
+    }
+  },
+  "extensionRequired": [
+    "@n8n/n8n-nodes-langchain.memoryManager@1.1",
+    "n8n-nodes-base.splitOut@1",
+    "n8n-nodes-base.splitInBatches@3",
+    "n8n-nodes-base.aggregate@1"
+  ],
+  "unverified": [
+    "n8n-nodes-base.merge@3.2",
+    "n8n-nodes-base.crypto@1",
+    "n8n-nodes-base.httpRequest@4.3",
+    "@n8n/n8n-nodes-langchain.agent@3",
+    "@n8n/n8n-nodes-langchain.chainLlm@1.7",
+    "@n8n/n8n-nodes-langchain.lmChatOpenRouter@1",
+    "@n8n/n8n-nodes-langchain.memoryBufferWindow@1.3",
+    "@n8n/n8n-nodes-langchain.outputParserStructured@1.3"
+  ]
+}

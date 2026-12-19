@@ -1,0 +1,16 @@
+{
+  "inputs": {},
+  "responses": [
+    {
+      "path": "/api/alpha/decisions",
+      "body": {
+        "answers": {
+          "delivery": {
+            "type": "noul",
+            "noul": 0.875
+          }
+        }
+      }
+    }
+  ]
+}

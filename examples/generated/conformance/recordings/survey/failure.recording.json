@@ -1,0 +1,1 @@
+{"flowSha256":"8736adf9391b16a8f0d5e080bc244fb3a8a96bc2cddf5463623d7d1a75b54f14","requests":[{"path":"/api/alpha/decisions","body":{"model":"synthetic/survey","questions":{"delivery":{"question":"Was it delivered?","type":"noul"}},"state":{"delivered":true}}}],"result":{"error":{"node":"Assess"}}}
