@@ -152,7 +152,7 @@ pub enum NodeOp {
     Callback,
     /// openRouterDecision@1.
     Decision {
-        model: String,
+        model: Box<Expr>,
         state: Box<Expr>,
         questions: Box<Expr>,
         options: Vec<(String, Expr)>,

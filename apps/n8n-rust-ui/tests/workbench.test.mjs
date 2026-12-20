@@ -26,13 +26,16 @@ test('packaged workbench uses the selected CLI, isolates sessions and preserves 
   let closed;
   let requests = 0;
   let downloads = 0;
+  let downloadFails = false;
   let timeout = false;
+  const parcel = JSON.parse(await readFile(join(root,'examples','flows','parcel.n8n.json'),'utf8'));
   const hosted = createServer(async (req,res) => {
     if (req.url === '/api/v1/workflows/synthetic-sync-id') {
       downloads++;
       assert.equal(req.method,'GET');
       assert.equal(req.headers['x-n8n-api-key'],'synthetic-management-key');
-      res.writeHead(503).end();
+      if (downloadFails) res.writeHead(503).end();
+      else res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({...parcel,id:'synthetic-sync-id'}));
       return;
     }
     requests++;
@@ -74,7 +77,7 @@ test('packaged workbench uses the selected CLI, isolates sessions and preserves 
     assert.equal(description.output.replace(/^\\\\\?\\/,''),join(sibling,'backend','src','generated'));
 
     child=spawn(process.execPath,[join(app,'scripts','launch.mjs'),'--project',config,'--bin',bin,'--port','0'],{
-      cwd:app, env:{...process.env,ORIGIN:'',N8N_RUST_RECORDER:recorder,N8N_API_KEY:'synthetic-management-key'},stdio:['ignore','pipe','pipe'],
+      cwd:app, env:{...process.env,ORIGIN:'',OPENROUTER_API_KEY:undefined,N8N_RUST_RECORDER:recorder,N8N_API_KEY:'synthetic-management-key'},stdio:['ignore','pipe','pipe'],
     });
     closed=once(child,'close');
     let stderr='';
@@ -137,12 +140,14 @@ test('packaged workbench uses the selected CLI, isolates sessions and preserves 
       throw new Error('Job did not finish');
     }
 
-    const compile=await submit('compile');
-    assert.equal((await request('/api/jobs/'+compile,{cookie:cookieB})).status,404);
-    const compilation=await finish(compile);
-    assert.equal(compilation.exitCode,0,JSON.stringify(compilation));
-    assert.equal(compilation.phases.compile,'complete');
-    assert.equal(compilation.phases.recording,'complete');
+    const syncJobId=await submit('sync',{confirmLive:true});
+    assert.equal((await request('/api/jobs/'+syncJobId,{cookie:cookieB})).status,404);
+    const successfulSync=await finish(syncJobId);
+    assert.equal(successfulSync.exitCode,0,JSON.stringify(successfulSync));
+    assert.equal(successfulSync.phases.compile,'complete');
+    assert.equal(successfulSync.phases.recording,'complete');
+    assert.equal(successfulSync.phases.build,'complete');
+    assert.equal(successfulSync.result.build.reused,false);
     assert.ok((await stat(join(description.output,'contracts.json'))).isFile());
     const lab=await request('/api/lab/parsed?flow=parcel',{cookie:cookieA});
     assert.equal(lab.status,200,await lab.clone().text());
@@ -187,17 +192,18 @@ test('packaged workbench uses the selected CLI, isolates sessions and preserves 
     assert.ok(timedOut.result.outcomes.rust);
     assert.match(JSON.stringify(timedOut.result.outcomes.n8n),/timed out/);
     assert.equal(requests,3);
-    assert.ok(eventsA.some(job => job.id===compile && job.status==='finished'));
+    assert.ok(eventsA.some(job => job.id===syncJobId && job.status==='finished'));
     assert.deepEqual(eventsB,[]);
 
     const beforeSync=await readFile(join(description.output,'manifest.json'));
+    downloadFails=true;
     const sync=await request('/api/n8n-sync',{cookie:cookieA,body:{flow:'parcel',confirmLive:true}});
     assert.equal(sync.status,202,await sync.clone().text());
     const failedSync=await finish((await sync.json()).id);
     assert.notEqual(failedSync.exitCode,0);
     assert.equal(failedSync.phases.download,'failed');
     assert.equal(failedSync.phases.compile,'skipped');
-    assert.equal(downloads,1);
+    assert.equal(downloads,2);
     assert.deepEqual(await readFile(join(description.output,'manifest.json')),beforeSync);
 
     const prompt=await (await request('/api/prompt?flow=parcel',{cookie:cookieA})).json();

@@ -16,6 +16,7 @@ export type ActiveProject = {
   file: string; exe: string; description: Description;
   hosted: { host: string; apiKey: string }; public: Catalog;
   privateIds: string[];
+  providerKey: string;
 };
 
 let launchFile: Promise<string> | undefined;
@@ -24,7 +25,8 @@ const casePattern = slugPattern;
 const environment = [
   'PATH', 'SystemRoot', 'WINDIR', 'USERPROFILE', 'HOME', 'CARGO_HOME', 'RUSTUP_HOME',
   'TEMP', 'TMP', 'TMPDIR', 'PATHEXT', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
-  'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'LOCALAPPDATA', 'APPDATA',
+  // Visual Studio installer discovery uses ProgramData.
+  'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'LOCALAPPDATA', 'APPDATA',
   'LIB', 'LIBPATH', 'INCLUDE', 'VCINSTALLDIR', 'VCToolsInstallDir', 'WindowsSdkDir', 'WindowsSDKVersion',
 ];
 export const object = (value: unknown): Dict | undefined =>
@@ -42,9 +44,13 @@ export function invocation(
   project: Pick<ActiveProject, 'file' | 'exe'>,
   args: string[], stdin?: string, management = false, recorder = false, timeout = 300_000,
 ) {
+  const env = limitedEnv(management, recorder);
+  if ((args[0] === 'lab' && args[1] === 'run' || args[0] === 'perf') && process.env.OPENROUTER_API_KEY) {
+    env.OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
+  }
   return {
     exe: project.exe, args: ['--project', project.file, '--json', ...args], cwd: dirname(project.file),
-    stdin, env: limitedEnv(management, recorder), timeout,
+    stdin, env, timeout,
   };
 }
 
@@ -77,6 +83,9 @@ export async function activeProject(): Promise<ActiveProject> {
   const description = reply.value;
   const n8n = object(config.n8n);
   const apiKey = process.env.N8N_API_KEY?.trim() || (typeof n8n?.api_key === 'string' ? n8n.api_key : '');
+  const labExecution = object(config.lab_execution);
+  const providerKey = process.env.OPENROUTER_API_KEY?.trim()
+    || (typeof labExecution?.openrouter_api_key === 'string' ? labExecution.openrouter_api_key.trim() : '');
   const host = typeof n8n?.host === 'string' ? n8n.host : '';
   let pairs: string[] = [];
   let compiledFiles: Dict | undefined;
@@ -120,7 +129,7 @@ export async function activeProject(): Promise<ActiveProject> {
     const row = object(value);
     return [row?.webhook, row?.sync_id].filter((id): id is string => typeof id === 'string');
   });
-  return { file, exe, description, hosted: {host, apiKey}, privateIds, public: { schema:1, protocol:1, flows } };
+  return { file, exe, description, hosted: {host, apiKey}, privateIds, providerKey, public: { schema:1, protocol:1, flows } };
 }
 
 export function findFlow(project: ActiveProject, slug: string | null) {
@@ -153,7 +162,7 @@ export async function inside(root: string, base: string, name: string, create = 
 
 export function redact(value: unknown, project: ActiveProject): unknown {
   const paths = [project.file, project.description.project_root, project.exe].filter(isAbsolute);
-  const privateValues = [...paths, ...paths.map(value => value.replaceAll('\\', '/')), project.hosted.apiKey, project.hosted.host, ...project.privateIds]
+  const privateValues = [...paths, ...paths.map(value => value.replaceAll('\\', '/')), project.hosted.apiKey, project.hosted.host, project.providerKey, ...project.privateIds]
     .filter(Boolean).sort((a,b) => b.length-a.length);
   const privateKeys = new Set(['apikey','xn8napikey','n8napikey','authorization','credentials','configpath','localpath','responsequeue','responses','webhook','projectroot']);
   function visit(item: unknown, context: string[], depth: number): unknown {

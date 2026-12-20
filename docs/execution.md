@@ -10,7 +10,9 @@ target/debug/n8n-rust --project n8n-rust.example.toml lab run --flow parcel --js
 target/debug/n8n-rust --project n8n-rust.example.toml perf --flow parcel --input input.json --iterations 3 --json
 ```
 
-Rust is the default. A scenario supplies the scripted provider queue for Rust. File and lab inputs use offline services. Lab runs evaluate JSON-literal checks locally. Semantic rows remain incomplete until a judge adapter is available. `full` runs the configured labs. `perf` reports Rust execution times separately from runner builds.
+Rust is the default. A scenario supplies the scripted provider queue for Rust. Plain JSON runs use offline services. Named Rust lab tests can call OpenRouter when `OPENROUTER_API_KEY` or `[lab_execution].openrouter_api_key` is configured. `lab run` evaluates each configured `knownModels` entry for workflows with a model input. It applies deterministic checks to the completed output and uses `[lab_execution].judge_model` for semantic checks. `full` runs the configured labs. `perf` reports execution times separately from runner builds.
+
+With `lab run --engine n8n`, set `[lab_execution].hosted_judge_flow` to the slug of the workflow that accepts the lab judge payload and returns an array of verdicts. For a loopback n8n instance that reads prompts from the same disk, `[lab_execution].hosted_local_prompts = true` sends the validated prompt path. Other hosted runs use relative prompt references. The default OpenRouter endpoint can be overridden with `[lab_execution].openrouter_base_url` for an HTTPS provider or a loopback test server.
 
 ## Hosted execution
 

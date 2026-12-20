@@ -1,8 +1,6 @@
 export interface FlowConfigItem {
   label: string;
   slug: string;
-  n8nId: string;
-  webhookId: string;
 }
 
 export interface FlowConfig {
@@ -11,21 +9,10 @@ export interface FlowConfig {
   supportedImageModels: string[];
 }
 
-interface ExpectationQuestion {
-  key: string;
+interface LabExpectation {
   field: string;
   expectation: string;
   check: string;
-  question: {
-    type: string;
-    instructions: string;
-    criteria: { true: string; false: string };
-  };
-}
-
-export interface ExpectationResult extends ExpectationQuestion {
-  score: number;
-  pass: boolean;
 }
 
 export interface LabTest {
@@ -35,14 +22,18 @@ export interface LabTest {
   vars: string | null;
   globals: string | null;
   prompt: string | null;
-  expectations: ExpectationQuestion[] | null;
+  expectations: LabExpectation[] | null;
 }
 
-export type LabResult = {
-  execution_model: string;
-  flow_result: unknown;
-  score: number;
-  expectations: ExpectationResult[];
-}[];
-
 export type PerformanceResult = Record<string, number>;
+
+export type LabExecution = {
+  error?: string | {node?: string; message?: string};
+  output?: unknown;
+};
+
+export type LabJobRow = {
+  model?: string | null;
+  run: LabExecution & {outcomes?: {rust?: LabExecution; n8n?: LabExecution}; warnings?: string[]};
+  checks: {field: string; expected: unknown; actual?: unknown; score?: number; status: string; reason?: string}[];
+};

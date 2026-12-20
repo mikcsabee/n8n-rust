@@ -2,6 +2,7 @@ import { error, isHttpError, json, type RequestHandler } from '@sveltejs/kit';
 import { readFile, stat } from 'node:fs/promises';
 import { activeProject, findFlow, inside, object, redact } from '$lib/server/project';
 
+
 export const GET:RequestHandler = async ({url}) => {
   const project=await activeProject();
   const flow=findFlow(project,url.searchParams.get('flow'));

@@ -1,10 +1,10 @@
 import { writable, derived } from "svelte/store";
-import type { FlowConfig } from "$lib/types/flows";
+import type { Catalog } from "$lib/types/workbench";
 
 interface ConfigStore {
   loading: boolean;
   error: string | null;
-  data: FlowConfig | null;
+  data: Catalog | null;
 }
 
 function createConfigStore() {
@@ -44,7 +44,7 @@ export const configStore = createConfigStore();
 export const config = derived(configStore, ($configStore) => $configStore.data);
 
 // Derived store for items
-export const configItems = derived(config, ($config) => $config?.items ?? []);
+export const configItems = derived(config, ($config) => $config?.flows ?? []);
 
 // Helper to get item by slug
 export const getItemBySlug = (slug: string) =>

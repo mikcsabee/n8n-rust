@@ -1,7 +1,25 @@
 @import "tailwindcss";
 
-:root { font-family: system-ui, sans-serif; color: #17233a; background: #f4f6fa; }
-body { margin: 0; min-height: 100vh; }
+:root {
+  --font-body:
+    Arial, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell,
+    "Open Sans", "Helvetica Neue", sans-serif;
+  --font-mono: "Fira Mono", monospace;
+  --color-bg-0: rgb(202, 216, 228);
+  --color-bg-1: hsl(209, 36%, 86%);
+  --color-bg-2: hsl(224, 44%, 95%);
+  --color-theme-1: #ff3e00;
+  --color-theme-2: #4075a6;
+  --color-text: rgba(0, 0, 0, 0.7);
+  --column-width: 42rem;
+  --column-margin-top: 4rem;
+  font-family: var(--font-body);
+  color: var(--color-text);
+}
+
+@scope (.workbench) {
+:scope { font-family: system-ui, sans-serif; color: #17233a; background: #f4f6fa; }
+:scope { margin: 0; min-height: 100vh; }
 button, select, textarea { font: inherit; }
 button, a, select, textarea { outline-offset: 3px; }
 button { cursor: pointer; }
@@ -50,4 +68,4 @@ pre { margin: .7rem 0; padding: .7rem; white-space: pre-wrap; overflow-wrap: any
 .outcome { border: 1px solid #dce3ee; border-radius: .45rem; padding: .7rem; min-width: 0; }
 .editor { margin: 1.4rem 0; }
 .editor label { display: block; margin-bottom: .4rem; }
-@media (max-width: 700px) { .workspace { grid-template-columns: minmax(0,1fr); } .results { grid-column: 1; } .catalog { grid-template-columns: repeat(auto-fit,minmax(8rem,1fr)); } .catalog h2 { grid-column: 1 / -1; } }
+@media (max-width: 700px) { .workspace { grid-template-columns: minmax(0,1fr); } .results { grid-column: 1; } .catalog { grid-template-columns: repeat(auto-fit,minmax(8rem,1fr)); } .catalog h2 { grid-column: 1 / -1; } }}

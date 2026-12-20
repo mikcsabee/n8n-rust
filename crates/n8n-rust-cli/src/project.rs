@@ -24,7 +24,59 @@ struct File {
     flows: Vec<Flow>,
     #[serde(default)]
     n8n: Connection,
+    #[serde(default)]
+    lab_execution: LabExecution,
     runner: Option<RunnerConfig>,
+}
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct LabExecution {
+    pub hosted_local_prompts: bool,
+    pub hosted_judge_flow: Option<String>,
+    pub judge_model: Option<String>,
+    pub openrouter_api_key: Option<String>,
+    pub openrouter_base_url: Option<String>,
+}
+
+impl LabExecution {
+    pub(crate) fn api_key(&self) -> Option<String> {
+        env::var("OPENROUTER_API_KEY")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| self.openrouter_api_key.clone())
+            .and_then(|value| (!value.trim().is_empty()).then(|| value.trim().to_owned()))
+    }
+
+    pub(crate) fn provider_base(&self) -> Result<&str> {
+        let value = self
+            .openrouter_base_url
+            .as_deref()
+            .unwrap_or(n8n_rust_runtime::llm::OPENROUTER_API_BASE);
+        let url = reqwest::Url::parse(value)
+            .map_err(|_| CliError::message("Invalid lab provider URL"))?;
+        if !(url.scheme() == "https" || (url.scheme() == "http" && is_loopback(&url)))
+            || url.host().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(CliError::message(
+                "Lab provider URL must use HTTPS or loopback HTTP",
+            ));
+        }
+        Ok(value)
+    }
+}
+
+pub(crate) fn is_loopback(url: &reqwest::Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|addr| addr.is_loopback())
+    })
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,6 +140,7 @@ pub struct Project {
     pub output: PathBuf,
     pub flows: Vec<Flow>,
     pub config: n8n_rust_compiler::Config,
+    pub(crate) lab_execution: LabExecution,
     connection: Connection,
 }
 
@@ -167,7 +220,13 @@ impl Project {
         if spec.schema != 1 {
             return Err(CliError::message("Expected project schema 1"));
         }
-        let root = resolve(file.parent().unwrap(), &spec.project_root)?;
+        // The configuration selects the trust boundary. Paths within the
+        // selected project are resolved separately and must stay inside it.
+        let root = file
+            .parent()
+            .unwrap()
+            .join(&spec.project_root)
+            .canonicalize()?;
         if !root.is_dir() {
             return Err(CliError::message(
                 "project_root must be an existing directory",
@@ -261,6 +320,7 @@ impl Project {
             flows: spec.flows,
             config,
             connection: spec.n8n,
+            lab_execution: spec.lab_execution,
             runner: spec.runner,
         })
     }
@@ -315,6 +375,19 @@ impl Project {
                 tests.push(json!({"title":s.title,"inputs":inputs,"expectations":s.expectations,"valid":s.valid_test}));
             }
         }
-        Ok(json!({"flow":slug,"tests":tests}))
+        let sections: Vec<_> = sections
+            .iter()
+            .map(|section| {
+                let kind = match section.r#type {
+                    crate::lab::markdown::SectionType::Global => "global",
+                    crate::lab::markdown::SectionType::Test => "test",
+                    crate::lab::markdown::SectionType::Unknown => "unknown",
+                };
+                json!({"title":section.title,"type":kind,"validTest":section.valid_test,
+                "vars":section.vars,"globals":section.globals,"prompt":section.prompt,
+                "expectations":section.expectations})
+            })
+            .collect();
+        Ok(json!({"flow":slug,"tests":tests,"sections":sections}))
     }
 }

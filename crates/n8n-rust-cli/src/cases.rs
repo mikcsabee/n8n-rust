@@ -166,10 +166,10 @@ fn resolve(
         let test = lab["tests"]
             .as_array()
             .and_then(|tests| tests.iter().find(|test| test["title"] == title));
-        inputs = test
+        let declarations = test
             .and_then(|test| test["inputs"].as_object())
-            .cloned()
             .ok_or_else(|| invalid(&format!("Unknown lab test {title}")))?;
+        inputs = crate::lab::inputs::for_contract(declarations, contract).0;
     }
     inputs.extend(case.inputs);
     contract

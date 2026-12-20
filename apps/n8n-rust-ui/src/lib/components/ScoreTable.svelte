@@ -1,46 +1,30 @@
 <script lang="ts">
   import { Cpu, Eye, Info, TestTube } from "lucide-svelte";
-  import { codeToHtml } from "shiki";
-  import { onMount } from "svelte";
-  import type { LabResult, ExpectationResult, LabTest } from "$lib/types/flows";
-  import { config } from "$lib/stores/config";
+  import type { LabJobRow, LabTest } from "$lib/types/flows";
 
-  let {
-    labResult,
-    labTest
-  }: {
-    labResult: LabResult;
-    labTest: LabTest;
-  } = $props();
-
-  const executionModels = $derived($config?.supportedModels ?? []);
+  let { rows, labTest }: { rows: LabJobRow[]; labTest: LabTest } = $props();
   const expectations = $derived(labTest.expectations ?? []);
+  let showCodes = $state(false);
 
-  // A model's expectation results, keyed by row key
-  function getResult(executionModel: string): Map<string, ExpectationResult> {
-    const rows =
-      labResult.find((row) => row.execution_model === executionModel)?.expectations ?? [];
-    return new Map(rows.map((row) => [row.key, row]));
+  const outputs = $derived(rows.map(row => {
+    const outcome = row.run.outcomes?.rust ?? row.run.outcomes?.n8n;
+    return `${JSON.stringify(row.model ?? "Workflow")} = ${JSON.stringify(outcome?.output, null, 2) ?? "undefined"}`;
+  }).join("\n"));
+
+  function score(check: LabJobRow["checks"][number] | undefined) {
+    if (check?.status !== "pass" && check?.status !== "fail") return undefined;
+    return check.score ?? Number(check.status === "pass");
   }
 
-  let code: string = $state("");
-  let showCodes: boolean = $state(false);
+  function total(row: LabJobRow) {
+    if (!expectations.length) return undefined;
+    const scores = expectations.map((expectation, index) =>
+      score(row.checks[index]?.field === expectation.field ? row.checks[index] : undefined)
+    );
+    if (scores.some(value => value === undefined)) return undefined;
+    return Math.round(scores.reduce<number>((sum, value) => sum + (value ?? 0), 0) * 100 / scores.length);
+  }
 
-  onMount(async () => {
-    let str = "";
-
-    for (const row of labResult) {
-      str += `"${row.execution_model}" = ${JSON.stringify(row.flow_result, null, 2)}\n`;
-    }
-
-    code = await codeToHtml(str, {
-      lang: "javascript",
-      theme: "github-light"
-    });
-  });
-
-  // Reuse the old red→yellow→green gradient, mapped from the 0–1 probability
-  // (score × 100), so the color scale survives the redesign unchanged
   function getCellColor(score: number): string {
     const n = score * 100;
     let red: number, green: number, blue: number;
@@ -69,106 +53,85 @@
   }
 </script>
 
-{#if showCodes}
-  <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-  {@html code}
-{/if}
-
-<table class="w-full table-auto text-left">
-  <thead>
-    <tr>
-      <th class="px-4 py-2">
-        <div class="group relative flex items-center space-x-2">
-          <button
-            class="cursor-pointer px-3"
-            onclick={() => (showCodes = !showCodes)}
-            aria-label="Toggle code view"
-          >
-            <Eye />
-          </button>
-        </div>
-      </th>
-      {#each executionModels as model (model)}
-        <th class="bg-blue-500 px-4 py-2 text-white">
-          <div class="group relative flex items-center space-x-2">
-            <Cpu />
-            &nbsp;
-            {model}
-          </div>
-        </th>
-      {/each}
-    </tr>
-  </thead>
-  <tbody>
-    {#each expectations as expectation (expectation.key)}
+<div class="score-table">
+  {#if showCodes}
+    <pre class="workflow-output">{outputs}</pre>
+  {/if}
+  <table class="w-full table-auto text-left">
+    <caption class="sr-only">Results for {labTest.title}</caption>
+    <thead>
       <tr>
-        <td class="bg-blue-100 px-4 py-2 font-bold">
-          <div class="group relative flex items-center space-x-2">
-            <TestTube />
-            <div>
-              <div class="field">{expectation.field}</div>
-              <div class="expectation">{expectation.expectation}</div>
+      <th class="px-3">
+          <button class="cursor-pointer px-3" onclick={() => (showCodes = !showCodes)}
+            aria-label="Toggle workflow output" aria-expanded={showCodes}>
+            <Eye size={22} />
+          </button>
+        </th>
+        {#each rows as row}
+          <th scope="col" class="bg-blue-500 px-4 py-2 text-white">
+            <div class="flex items-center gap-2 whitespace-nowrap">
+              <Cpu size={22} />
+              {row.model ?? "Workflow"}
             </div>
-            <Info class="h-4 w-4 cursor-pointer text-gray-400 hover:text-gray-600" />
-            <div
-              class="absolute bottom-full mb-1 hidden min-w-[200px]
-              rounded bg-gray-800 px-3 py-2 text-xs text-white shadow
-              group-hover:block"
-            >
-              {expectation.question.instructions}
-            </div>
-          </div>
-        </td>
-        {#each executionModels as model (model)}
-          {@const cell = getResult(model).get(expectation.key)}
-          {#if cell}
-            <td class="relative px-4 py-2" style={`background-color: ${getCellColor(cell.score)}`}>
-              <div class="group relative flex items-center space-x-2">
-                <span>{cell.score}</span>
-                {#if cell.pass}✅{:else}❌{/if}
-                <Info class="h-4 w-4 cursor-pointer text-gray-400 hover:text-gray-600" />
-                <div
-                  class="absolute bottom-full mb-1 hidden min-w-[200px]
-                  rounded bg-gray-800 px-3 py-2 text-xs text-white shadow
-                  group-hover:block"
-                >
-                  {cell.question.instructions}
-                  <br /><br />
-                  {cell.field} | {cell.expectation} ({cell.check})
-                  <br />
-                  score: {cell.score} — {cell.pass ? "PASS" : "FAIL"}
-                </div>
+          </th>
+        {/each}
+      </tr>
+    </thead>
+    <tbody>
+      {#each expectations as expectation, index}
+        <tr>
+          <th scope="row" class="bg-blue-100 px-3 py-2 font-bold">
+            <div class="flex items-center gap-2">
+              <TestTube size={22} class="shrink-0" />
+              <div>
+                <div class="field">{expectation.field}</div>
+                <div class="expectation">{expectation.expectation}</div>
               </div>
-            </td>
+              <span title={expectation.expectation}><Info class="h-4 w-4 text-gray-400" /></span>
+            </div>
+          </th>
+          {#each rows as row}
+            {@const check = row.checks[index]?.field === expectation.field ? row.checks[index] : undefined}
+            {@const value = score(check)}
+            {#if value !== undefined}
+              <td class="px-4 py-2" style:background-color={getCellColor(value)}>
+                <div class="flex items-center gap-1">
+                  <span>{Math.round(value * 100) / 100}</span>
+                  <span aria-label={check?.status === "pass" ? "Pass" : "Fail"}>{check?.status === "pass" ? "\u2705" : "\u274c"}</span>
+                  <span title={`${expectation.check} check. ${check?.status === "pass" ? "Pass" : "Fail"}`}>
+                    <Info class="h-4 w-4 text-gray-400" />
+                  </span>
+                </div>
+              </td>
+            {:else}
+              <td class="px-4 py-2 text-gray-600" title={check?.reason}>
+                {check?.status === "incomplete" ? "Incomplete" : "N/A"}
+              </td>
+            {/if}
+          {/each}
+        </tr>
+      {/each}
+      <tr>
+        <th scope="row" class="bg-blue-100 px-3 py-2 font-bold">{"\uD83C\uDFAF Score (0\u2013100)"}</th>
+        {#each rows as row}
+          {@const value = total(row)}
+          {#if value !== undefined}
+            <td class="px-4 py-2 font-semibold" style:background-color={getCellColor(value / 100)}>{value}</td>
           {:else}
-            <td class="px-4 py-2 text-gray-400">N/A</td>
+            <td class="px-4 py-2 text-gray-600">N/A</td>
           {/if}
         {/each}
       </tr>
-    {/each}
-    <tr>
-      <td class="bg-blue-100 px-4 py-2 font-bold">
-        <div class="group relative flex items-center space-x-2">🎯 Score (0–100)</div>
-      </td>
-      {#each executionModels as model (model)}
-        {@const result = labResult.find((row) => row.execution_model === model)}
-        {#if result}
-          <td
-            class="relative px-4 py-2 font-semibold"
-            style={`background-color: ${getCellColor(result.score / 100)}`}
-          >
-            {result.score}
-          </td>
-        {:else}
-          <td class="px-4 py-2 text-gray-400">N/A</td>
-        {/if}
-      {/each}
-    </tr>
-  </tbody>
-</table>
+    </tbody>
+  </table>
+</div>
 
 <style>
-  :global(.shiki.github-light) {
+  .score-table {
+    flex: none;
+    overflow-x: auto;
+  }
+  .workflow-output {
     white-space: pre-wrap;
     word-break: break-word;
     overflow-wrap: break-word;

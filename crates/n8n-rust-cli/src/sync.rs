@@ -42,6 +42,10 @@ pub async fn sync(project: &Project, recorder: Option<&Path>, verify: bool) -> R
                 .map_err(|error| {
                     if error.is_timeout() {
                         CliError::Http("Management request timed out".into())
+                    } else if error.is_connect() {
+                        CliError::Http(
+                            "Cannot connect to the n8n management API. Check n8n.host and that n8n is running.".into(),
+                        )
                     } else {
                         CliError::Http("Management request failed".into())
                     }
@@ -71,6 +75,7 @@ pub async fn sync(project: &Project, recorder: Option<&Path>, verify: bool) -> R
     if downloads.is_empty() {
         return Err(error("No workflow sync IDs are configured"));
     }
+    report["downloadComplete"] = true.into();
     if let Err(failure) = install(project, recorder, &baseline, &downloads, &mut report) {
         report["error"] = failure.to_string().into();
         return Ok(report);
@@ -155,6 +160,9 @@ fn snapshot(project: &Project) -> Result<Snapshot> {
         }
         for entry in fs::read_dir(path)? {
             let entry = entry?;
+            if matches!(entry.file_name().to_str(), Some("node_modules" | ".git")) {
+                continue;
+            }
             let path = entry.path();
             let kind = entry.file_type()?;
             if kind.is_symlink() {
@@ -198,23 +206,33 @@ fn install(
         return Err(error("Project inputs changed during sync"));
     }
     let scratch = Scratch::new()?;
-    let base = project
-        .source
-        .parent()
-        .ok_or_else(|| error("Project file has no parent"))?;
+    let staged_root = scratch.0.join("project");
     let mapped = |path: &Path| {
-        path.strip_prefix(base)
-            .map(|name| scratch.0.join(name))
-            .map_err(|_| error("Sync inputs must be under the project file's directory"))
+        path.strip_prefix(&project.root)
+            .map(|name| staged_root.join(name))
+            .map_err(|_| error("Sync input is outside the configured project root"))
     };
     for (name, bytes) in baseline {
+        if name == &project.source {
+            continue;
+        }
         let path = mapped(name)?;
         fs::create_dir_all(path.parent().expect("staged file parent"))?;
         fs::write(path, bytes)?;
     }
+    let mut spec: toml::Table = toml::from_str(
+        std::str::from_utf8(&baseline[&project.source])
+            .map_err(|_| error("Project TOML is not UTF-8"))?,
+    )
+    .map_err(|_| error("Invalid project TOML"))?;
+    spec.insert("project_root".into(), toml::Value::String("project".into()));
     let mut staged = project.clone();
-    staged.root = mapped(&project.root)?;
-    staged.source = mapped(&project.source)?;
+    staged.root = staged_root.clone();
+    staged.source = scratch.0.join("project.toml");
+    fs::write(
+        &staged.source,
+        toml::to_string(&spec).map_err(|_| error("Cannot stage project TOML"))?,
+    )?;
     staged.config_source = project.config_source.as_deref().map(mapped).transpose()?;
     staged.workflows = mapped(&project.workflows)?;
     staged.prompts = mapped(&project.prompts)?;
@@ -233,7 +251,7 @@ fn install(
     for (file, bytes) in downloads {
         fs::write(staged.workflows.join(file), bytes)?;
     }
-    let generation = generate::compile(&staged, false, true, recorder)?;
+    let generation = generate::compile(&staged, false, false, recorder)?;
     report["compile"] = generation.clone();
     if generation["ok"] != true {
         return Err(error("Staged workflow generation failed"));

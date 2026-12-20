@@ -90,6 +90,17 @@
       },
       "required": []
     },
+    "lab_execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hosted_local_prompts": { "type": "boolean" },
+        "hosted_judge_flow": { "type": "string" },
+        "judge_model": { "type": "string" },
+        "openrouter_api_key": { "type": "string", "writeOnly": true },
+        "openrouter_base_url": { "type": "string", "format": "uri" }
+      }
+    },
     "flows": {
       "type": "array",
       "minItems": 1,

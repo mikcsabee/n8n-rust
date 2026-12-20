@@ -121,6 +121,7 @@
 
 <svelte:head><title>{flow ? flow.label + ' | n8n-rust' : 'n8n-rust workbench'}</title></svelte:head>
 
+<div class="workbench">
 <header class="topbar">
   <div class="shell header">
     <strong>n8n-rust <span>workbench</span></strong>
@@ -273,3 +274,4 @@
     <p class="notice">No workflows are available in the active project.</p>
   {/if}
 </main>
+</div>

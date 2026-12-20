@@ -40,6 +40,13 @@ pub enum Action {
         #[serde(default)]
         trace: bool,
     },
+    ExecuteLive {
+        slug: String,
+        input: Value,
+        prompt_root: std::path::PathBuf,
+        #[serde(default)]
+        trace: bool,
+    },
     Replay {
         slug: String,
         input: Value,
@@ -176,25 +183,31 @@ pub async fn dispatch(
 }
 
 async fn dispatch_action(registry: &impl Registry, action: Action) -> ResultBody {
-    let (slug, input, responses, prompt_root, trace, validate_only) = match action {
+    let (slug, input, responses, prompt_root, trace, validate_only, live) = match action {
         Action::Metadata => {
             return ResultBody::Metadata {
                 flows: json!(registry.metadata()),
             };
         }
-        Action::Validate { slug, input } => (slug, input, None, None, false, true),
+        Action::Validate { slug, input } => (slug, input, None, None, false, true, false),
         Action::Execute {
             slug,
             input,
             prompt_root,
             trace,
-        } => (slug, input, None, prompt_root, trace, false),
+        } => (slug, input, None, prompt_root, trace, false, false),
+        Action::ExecuteLive {
+            slug,
+            input,
+            prompt_root,
+            trace,
+        } => (slug, input, None, Some(prompt_root), trace, false, true),
         Action::Replay {
             slug,
             input,
             responses,
             trace,
-        } => (slug, input, Some(responses), None, trace, false),
+        } => (slug, input, Some(responses), None, trace, false, false),
     };
     let Some(defaults) = registry.defaults(&slug) else {
         return rejected(format!("Unknown compiled flow {slug}"));
@@ -224,6 +237,35 @@ async fn dispatch_action(registry: &impl Registry, action: Action) -> ResultBody
     let offline = Offline::default();
     let uuid = offline.uuid_source();
     let mut env = offline.env(prompts.as_ref(), &uuid);
+    #[cfg(not(feature = "openrouter"))]
+    if live {
+        return rejected("This runner was built without live OpenRouter support");
+    }
+    #[cfg(feature = "openrouter")]
+    let live_services = if live {
+        let Ok(key) = std::env::var("N8N_RUST_RUNNER_OPENROUTER_KEY") else {
+            return rejected("OpenRouter credentials are missing from the runner environment");
+        };
+        let base = std::env::var("N8N_RUST_RUNNER_OPENROUTER_BASE")
+            .unwrap_or_else(|_| crate::llm::OPENROUTER_API_BASE.to_owned());
+        let model = crate::llm::RigOpenRouter::new(&base, &key);
+        Some((
+            key,
+            base,
+            model,
+            crate::nodes::http::ReqwestHttpClient::new(),
+        ))
+    } else {
+        None
+    };
+    #[cfg(feature = "openrouter")]
+    if let Some((key, base, model, http)) = &live_services {
+        env.llm = model;
+        env.http = http;
+        env.uuid = &crate::run::random_uuid;
+        env.openrouter_base_url = Some(base);
+        env.openrouter_api_key = key;
+    }
     let fake = responses.map(FakeOpenRouter::offline);
     let http = fake.as_ref().map(FakeOpenRouter::http_client);
     if let (Some(fake), Some(http)) = (&fake, &http) {

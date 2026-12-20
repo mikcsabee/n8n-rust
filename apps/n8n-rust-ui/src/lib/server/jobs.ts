@@ -31,16 +31,17 @@ export function jobFor(owner: string, id: string): Job {
 
 export async function submit(owner: string, payload: unknown): Promise<Job> {
   const body = object(payload);
-  if (!body || Object.keys(body).some(key => !['action','flow','input','trace','confirmLive'].includes(key))
+  if (!body || Object.keys(body).some(key => !['action','flow','input','trace','hosted','confirmLive'].includes(key))
     || typeof body.action !== 'string' || !Object.hasOwn(actionLabels,body.action) || typeof body.flow !== 'string'
+    || (body.hosted !== undefined && (typeof body.hosted !== 'boolean' || (body.action !== 'lab' && body.action !== 'perf')))
     || (body.trace !== undefined && typeof body.trace !== 'boolean')
     || (body.confirmLive !== undefined && typeof body.confirmLive !== 'boolean')) error(400, 'Invalid job request');
   const action = body.action as Action;
   const project = await activeProject();
   const flow = findFlow(project,body.flow);
-  const capability = flow.actions[action];
+  const capability = flow.actions[body.hosted ? "hosted" : action];
   if (!capability.enabled) error(409,capability.reason ?? 'Action unavailable');
-  const live = action === 'hosted' || action === 'compare' || action === 'sync';
+  const live = body.hosted === true || action === 'hosted' || action === 'compare' || action === 'sync';
   if (live && body.confirmLive !== true) error(400,'Confirm the hosted action before starting it');
 
   const source = object(body.input);
@@ -84,6 +85,7 @@ export async function submit(owner: string, payload: unknown): Promise<Job> {
         args = ['perf',flowArg,...inputArg];
         break;
     }
+    if (body.hosted) args.push('--engine=n8n');
     if (body.trace && (action === 'compiled' || action === 'hosted' || action === 'compare' || action === 'replay')) args.push('--trace');
   }
 
@@ -95,8 +97,9 @@ export async function submit(owner: string, payload: unknown): Promise<Job> {
     if (oldestFinished) jobs.delete(oldestFinished[0]);
   }
   const id = randomUUID();
-  const phases = Object.fromEntries(phaseNames.map(phase => [phase, selectedPhases[action].includes(phase) ? 'pending' : 'skipped']));
-  phases[selectedPhases[action][0]] = 'running';
+  const stages = body.hosted ? ['execution'] : selectedPhases[action];
+  const phases = Object.fromEntries(phaseNames.map(phase => [phase, stages.includes(phase) ? 'pending' : 'skipped']));
+  phases[stages[0]] = 'running';
   const job: Job = { id, flow:flow.slug, action, status:'running', exitCode:null, phases };
   jobs.set(id,{owner,created:Date.now(),job});
   const update = (code:number|null, value:Record<string,unknown>) => {
@@ -126,8 +129,19 @@ function phaseResult(job:Job) {
   const success = result.ok === true;
   const jobOutcomes = object(result.outcomes);
   switch(job.action) {
+    case 'lab': {
+      const runs = Array.isArray(result.results)
+        ? result.results.map(entry => object(object(entry)?.run)).filter(run => run !== undefined)
+        : [];
+      if (job.phases.build !== 'skipped') {
+        job.phases.build = runs.some(run => object(object(run.outcomes)?.rust)?.buildMs !== undefined)
+          ? 'complete' : 'unavailable';
+      }
+      job.phases.execution = runs.length > 0 && runs.every(run => run.ok === true) ? 'complete' : 'failed';
+      break;
+    }
     case 'sync': {
-      job.phases.download = result.compile === undefined && !success ? 'failed' : 'complete';
+      job.phases.download = result.downloadComplete === true || result.compile !== undefined || success ? 'complete' : 'failed';
       job.phases.compile = result.compile === undefined ? 'skipped' : object(result.compile)?.ok === true ? 'complete' : 'failed';
       job.phases.recording = job.phases.compile === 'complete' ? 'complete' : 'skipped';
       job.phases.build = result.build ? (object(result.build)?.ok === true ? 'complete' : 'failed') : 'skipped';

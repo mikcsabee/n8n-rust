@@ -1,7 +1,10 @@
 <script lang="ts">
   import '../app.css';
+  import 'spinkit/spinkit.min.css';
+  import ToastList from '$lib/components/ToastList.svelte';
+  import { toasts } from '$lib/stores/toast';
   let { children } = $props();
 </script>
 
-<svelte:head><title>n8n-rust workbench</title></svelte:head>
 {@render children()}
+<ToastList toasts={$toasts} />

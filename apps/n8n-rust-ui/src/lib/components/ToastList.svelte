@@ -12,7 +12,7 @@
       in:fly={{ y: 10, duration: 200 }}
       out:fade={{ duration: 150 }}
     >
-      <p>{toast.message}</p>
+      <p class="whitespace-pre-line">{toast.message}</p>
       {#if toast.actions}
         <div class="flex justify-end gap-2">
           {#each toast.actions as action (action.label)}

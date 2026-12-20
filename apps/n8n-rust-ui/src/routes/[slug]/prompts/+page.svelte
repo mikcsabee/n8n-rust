@@ -1,5 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import TextEditor from '$lib/components/TextEditor.svelte';
+  import ProjectEditor from '$lib/components/ProjectEditor.svelte';
 </script>
-<TextEditor slug={page.params.slug ?? ''} kind="prompt" />
+{#key page.params.slug}
+  <ProjectEditor slug={page.params.slug ?? ''} kind="prompt" />
+{/key}

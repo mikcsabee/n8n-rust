@@ -7,6 +7,36 @@ use n8n_rust_runtime::{
 };
 use serde_json::json;
 
+#[test]
+fn matches_array_empty_predicates() {
+    let options = FilterOptions {
+        combinator: "and".into(),
+        case_sensitive: true,
+        loose_type_validation: false,
+    };
+    for (left, operation, expected) in [
+        (json!([]), "empty", true),
+        (json!(["previous message"]), "empty", false),
+        (json!([]), "notEmpty", false),
+        (json!(["previous message"]), "notEmpty", true),
+    ] {
+        assert_eq!(
+            if_filter(
+                &options,
+                &[FilterCondition {
+                    ty: "array",
+                    left,
+                    operation: operation.into(),
+                    right: None,
+                    right_type: None,
+                }],
+            )
+            .unwrap(),
+            expected,
+        );
+    }
+}
+
 #[tokio::test]
 async fn offline_transform() {
     let offline = Offline::default();

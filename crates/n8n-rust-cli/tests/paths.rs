@@ -27,6 +27,16 @@ fn shared_project_fixtures() {
     let inside = root.join("inside");
     fs::create_dir(&outside).unwrap();
     fs::create_dir(&inside).unwrap();
+    let sibling_config = inside.join("project.toml");
+    fs::write(
+        &sibling_config,
+        spec.replace("project_root=\".\"", "project_root=\"..\""),
+    )
+    .unwrap();
+    assert_eq!(
+        Project::load(Some(sibling_config)).unwrap().root,
+        root.canonicalize().unwrap()
+    );
     let link = inside.join("generated");
     #[cfg(windows)]
     assert!(Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command","New-Item -ItemType Junction -Path $env:TEST_LINK -Target $env:TEST_TARGET -ErrorAction Stop | Out-Null"]).env("TEST_LINK",&link).env("TEST_TARGET",&outside).status().unwrap().success());

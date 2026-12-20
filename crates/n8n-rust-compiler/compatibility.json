@@ -16,6 +16,7 @@
     "n8n-nodes-base.booleanParse@1": {},
     "n8n-nodes-base.callback@1": {},
     "n8n-nodes-base.openRouterDecision@1": {
+      "model": "typesafe/jev-1.14",
       "options": {}
     }
   },

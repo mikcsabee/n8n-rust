@@ -281,11 +281,11 @@ impl<'a> Lowering<'a> {
                     }
                 }
                 Some(NodeOp::Decision {
-                    model: p
-                        .get("model")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string(),
+                    model: Box::new(self.expr(
+                        p.get("model").unwrap_or(&Value::Null),
+                        &node.name,
+                        "model",
+                    )),
                     state: Box::new(self.expr(
                         p.get("state").unwrap_or(&Value::Null),
                         &node.name,

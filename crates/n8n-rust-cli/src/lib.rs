@@ -11,6 +11,8 @@ pub mod recorder;
 pub mod runner;
 pub mod sync;
 pub mod lab {
+    pub(crate) mod inputs;
+    pub(crate) mod judge;
     pub mod markdown;
     pub mod vars;
 }

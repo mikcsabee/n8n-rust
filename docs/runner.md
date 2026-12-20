@@ -31,8 +31,18 @@ Implement the runtime's `runner::Registry` using the generated registry and call
 
 ## Workbench
 
+To run the UI in development from the repository root:
+
+```powershell
+cargo build --locked -p n8n-rust-cli
+npm.cmd --prefix apps/n8n-rust-ui ci --ignore-scripts
+npm.cmd --prefix apps/n8n-rust-ui run dev
+```
+
+The dev server discovers `n8n-rust.toml` by walking up from the app directory. Set `project_root` in the TOML to the target checkout, or launch with `N8N_RUST_PROJECT` pointing to a different TOML file. The editor uses `prompts` and `labs` relative to the selected root. The dev server uses the local debug build when available. Set `N8N_RUST_BIN` to an absolute path to override it. If the debug build is absent, the server looks for `n8n-rust` on PATH.
+
 From the toolchain directory, build the SvelteKit workbench and start the packaged server with a synthetic project.
-On Windows with the MSVC Rust target, start it from an x64 Visual Studio developer shell so Cargo can find the linker and SDK for cold runner builds.
+On Windows, cold MSVC runner builds require Visual Studio or Build Tools with the C++ toolset and Windows SDK. The workbench passes `ProgramData` to the runner build so Rust can discover the installed tools from a regular terminal.
 
 ```powershell
 npm.cmd --prefix apps/n8n-rust-ui ci --ignore-scripts

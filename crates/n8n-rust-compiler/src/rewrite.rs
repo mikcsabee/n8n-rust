@@ -1,3 +1,5 @@
+mod history;
+
 use crate::{
     DiagnosticCollector, Severity,
     frontend::{prune::LiveGraph, registry::is_idiom_only_type},
@@ -26,6 +28,9 @@ pub fn apply(
     slug: &str,
     diagnostics: &mut DiagnosticCollector,
 ) -> Option<History> {
+    if extension.is_none() {
+        return history::rewrite_history(graph, slug, diagnostics);
+    }
     let history = extension.and_then(|e| e.rewrite(graph, slug, diagnostics));
     for node in graph.live.values() {
         if is_idiom_only_type(&node.registry_key())

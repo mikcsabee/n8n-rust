@@ -653,8 +653,8 @@ fn emit_node_op(ir: &FlowIr, op: &NodeOp, node: &str, ident: &str, depth: usize)
                 .collect::<Vec<_>>()
                 .join(" ");
             format!(
-                "{{ let mut decision_options = serde_json::Map::<String,serde_json::Value>::new(); {option_fields} n8n_rust_runtime::nodes::decision::open_router_decision(&r, &n8n_rust_runtime::nodes::decision::DecisionParams {{ model: {}.to_string(), state: {}, questions: {}, options: n8n_rust_runtime::llm::DecisionOptions {{ base_url: decision_options.get(\"baseUrl\").and_then(serde_json::Value::as_str).map(str::to_string), timeout_seconds: decision_options.get(\"timeout\").and_then(serde_json::Value::as_f64) }} }}).await.map_err(|error| n8n_rust_runtime::MessageError(error.to_string())){at}? }}",
-                esc(model),
+                "{{ let mut decision_options = serde_json::Map::<String,serde_json::Value>::new(); {option_fields} n8n_rust_runtime::nodes::decision::open_router_decision(&r, &n8n_rust_runtime::nodes::decision::DecisionParams {{ model: {}, state: {}, questions: {}, options: n8n_rust_runtime::llm::DecisionOptions {{ base_url: decision_options.get(\"baseUrl\").and_then(serde_json::Value::as_str).map(str::to_string), timeout_seconds: decision_options.get(\"timeout\").and_then(serde_json::Value::as_f64) }} }}).await.map_err(|error| n8n_rust_runtime::MessageError(error.to_string())){at}? }}",
+                crate::emit::expr::emit_string(model, &ctx),
                 crate::emit::expr::emit_json(state, &ctx),
                 crate::emit::expr::emit_json(questions, &ctx),
             )

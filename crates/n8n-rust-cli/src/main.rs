@@ -38,6 +38,8 @@ enum Command {
     },
     #[command(group(clap::ArgGroup::new("source").args(["input","scenario","test"]).required(true)))]
     Perf {
+        #[arg(long, value_enum, default_value = "rust")]
+        engine: n8n_rust_cli::engine::Engine,
         #[command(flatten)]
         input: ExecutionInput,
         #[arg(long, default_value_t = 3)]
@@ -101,6 +103,8 @@ enum ProjectAction {
 #[derive(clap::Subcommand)]
 enum LabAction {
     Run {
+        #[arg(long, value_enum, default_value = "rust")]
+        engine: n8n_rust_cli::engine::Engine,
         #[arg(long)]
         flow: String,
         #[arg(long)]
@@ -185,7 +189,7 @@ fn execute(args: Args) -> Result<serde_json::Value, CliError> {
                 verify,
             ))?,
         Command::Lab {
-            command: LabAction::Run { flow, test },
+            command: LabAction::Run { flow, test, engine },
         } => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
@@ -193,12 +197,22 @@ fn execute(args: Args) -> Result<serde_json::Value, CliError> {
                 &load()?,
                 Some(&flow),
                 test.as_deref(),
+                engine,
             ))?,
         Command::Full => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
-            .block_on(n8n_rust_cli::batch::lab(&load()?, None, None))?,
-        Command::Perf { input, iterations } => tokio::runtime::Builder::new_current_thread()
+            .block_on(n8n_rust_cli::batch::lab(
+                &load()?,
+                None,
+                None,
+                n8n_rust_cli::engine::Engine::Rust,
+            ))?,
+        Command::Perf {
+            input,
+            iterations,
+            engine,
+        } => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
             .block_on(n8n_rust_cli::batch::perf(
@@ -206,6 +220,7 @@ fn execute(args: Args) -> Result<serde_json::Value, CliError> {
                 &input.flow,
                 input.source(),
                 iterations,
+                engine,
             ))?,
         Command::Runner { .. } => n8n_rust_cli::runner::describe(&load()?)?,
         Command::Replay {

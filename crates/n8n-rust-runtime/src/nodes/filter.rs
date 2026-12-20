@@ -28,6 +28,19 @@ pub fn if_filter(
     }
     let mut result = all;
     for c in conditions {
+        if let ("array", "empty" | "notEmpty") = (c.ty, c.operation.as_str()) {
+            let array = c
+                .left
+                .as_array()
+                .ok_or_else(|| MessageError("Expected array in If".into()))?;
+            let matched = array.is_empty() == (c.operation == "empty");
+            result = if all {
+                result && matched
+            } else {
+                result || matched
+            };
+            continue;
+        }
         let check = |v: &Value| {
             if !matches!(c.ty, "string" | "boolean" | "number") {
                 return Err(MessageError("Unsupported If type".into()));

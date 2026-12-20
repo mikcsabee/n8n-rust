@@ -3,6 +3,7 @@ use crate::{
     engine::Engine,
     error::CliError,
     execution::{self, InputSource},
+    lab::markdown::ValuePredicate,
     project::Project,
 };
 use serde_json::{Value, json};
@@ -10,7 +11,16 @@ use std::io;
 
 type Result<T> = std::result::Result<T, CliError>;
 
-pub async fn lab(project: &Project, flow: Option<&str>, title: Option<&str>) -> Result<Value> {
+pub async fn lab(
+    project: &Project,
+    flow: Option<&str>,
+    title: Option<&str>,
+    engine: Engine,
+) -> Result<Value> {
+    let outcome = match engine {
+        Engine::Rust => "rust",
+        Engine::N8n => "n8n",
+    };
     let flows: Vec<_> = project
         .flows
         .iter()
@@ -22,47 +32,94 @@ pub async fn lab(project: &Project, flow: Option<&str>, title: Option<&str>) -> 
     let mut results = Vec::new();
     for flow in flows {
         let data = project.lab(&flow.slug)?;
+        let models = project
+            .config
+            .known_models
+            .as_deref()
+            .filter(|models| !models.is_empty())
+            .filter(|_| {
+                execution::contract(project, flow, true).is_ok_and(|(contract, _, _)| {
+                    contract.fields.iter().any(|field| field.name == "model")
+                })
+            });
         let tests = data["tests"].as_array().expect("project lab test list");
         for test in tests
             .iter()
             .filter(|test| title.is_none_or(|name| test["title"] == name))
         {
             let name = test["title"].as_str().expect("lab test title");
-            let run = execution::direct(
-                project,
-                &flow.slug,
-                InputSource::Test(name.into()),
-                Some(Engine::Rust),
-                false,
-            )
-            .await
-            .unwrap_or_else(
-                |error| json!({"ok":false,"status":"incomplete","error":error.to_string()}),
-            );
-            let mut checks = Vec::new();
-            if let Some(expectations) = test["expectations"].as_array() {
-                for row in expectations {
-                    let field = row["field"].as_str().expect("lab expectation field");
-                    let expected = row["expectation"].as_str().expect("lab expectation");
-                    let actual = field
-                        .split('.')
-                        .try_fold(&run["outcomes"]["rust"]["output"], |value, key| {
-                            value.get(key)
-                        });
-                    if row["check"] == "value" {
-                        let expected: Value = serde_json::from_str(expected)?;
-                        checks.push(json!({"field":field,"expected":expected,"actual":actual,
-                            "status":if actual==Some(&expected){"pass"}else{"fail"}}));
+            for model in models.map_or_else(
+                || vec![None],
+                |models| models.iter().map(|model| Some(model.as_str())).collect(),
+            ) {
+                let run = execution::direct_lab_model(
+                    project,
+                    &flow.slug,
+                    InputSource::Test(name.into()),
+                    Some(engine),
+                    false,
+                    model,
+                )
+                .await
+                .unwrap_or_else(
+                    |error| json!({"ok":false,"status":"incomplete","error":error.to_string()}),
+                );
+                let model = model.or_else(|| run["model"].as_str());
+                let mut checks = Vec::new();
+                let output = run["outcomes"][outcome]
+                    .get("output")
+                    .filter(|_| run["ok"] == true);
+                if let Some(expectations) = test["expectations"].as_array() {
+                    let (scores, judge_error) = if let Some(output) = output {
+                        match crate::lab::judge::scores(
+                            project,
+                            engine,
+                            model,
+                            output,
+                            expectations,
+                        )
+                        .await
+                        {
+                            Ok(scores) => (scores, None),
+                            Err(error) => (Default::default(), Some(error.to_string())),
+                        }
                     } else {
-                        checks.push(json!({"field":field,"status":"incomplete","reason":"No semantic judge adapter is configured"}));
+                        (Default::default(), None)
+                    };
+                    for (index, row) in expectations.iter().enumerate() {
+                        let field = row["field"].as_str().expect("lab expectation field");
+                        let expected = row["expectation"].as_str().expect("lab expectation");
+                        let Some(output) = output else {
+                            checks.push(
+                                json!({"field":field,"expected":expected,"status":"incomplete",
+                            "reason":"The workflow did not return an output"}),
+                            );
+                            continue;
+                        };
+                        let actual = field
+                            .split('.')
+                            .try_fold(output, |value, key| value.get(key));
+                        if row["check"] == "value" {
+                            let predicate = ValuePredicate::parse(expected)
+                                .ok_or_else(|| CliError::message("Invalid lab predicate"))?;
+                            let expected = serde_json::from_str::<Value>(expected)
+                                .unwrap_or_else(|_| json!(expected));
+                            checks.push(json!({"field":field,"expected":expected,"actual":actual,
+                            "status":if predicate.matches(actual){"pass"}else{"fail"}}));
+                        } else if let Some(score) = scores.get(&index) {
+                            checks.push(json!({"field":field,"expected":expected,"actual":actual,"score":score,
+                            "status":if *score >= 0.5 {"pass"} else {"fail"}}));
+                        } else {
+                            checks.push(json!({"field":field,"expected":expected,"status":"incomplete",
+                            "reason":judge_error.as_deref().unwrap_or("No semantic verdict was returned")}));
+                        }
                     }
                 }
+                let passed = run["ok"] == true
+                    && !checks.is_empty()
+                    && checks.iter().all(|check| check["status"] == "pass");
+                results.push(json!({"flow":flow.slug,"title":name,"model":model,"ok":passed,"run":run,"checks":checks}));
             }
-            let passed = run["ok"] == true
-                && !checks.is_empty()
-                && checks.iter().all(|check| check["status"] == "pass");
-            results
-                .push(json!({"flow":flow.slug,"title":name,"ok":passed,"run":run,"checks":checks}));
         }
     }
     if results.is_empty() {
@@ -76,7 +133,12 @@ pub async fn perf(
     flow: &str,
     input: InputSource,
     iterations: u16,
+    engine: Engine,
 ) -> Result<Value> {
+    let outcome = match engine {
+        Engine::Rust => "rust",
+        Engine::N8n => "n8n",
+    };
     if iterations == 0 || iterations > 100 {
         return Err(CliError::message("Expected 1 to 100 iterations"));
     }
@@ -96,13 +158,11 @@ pub async fn perf(
     };
     let mut runs = Vec::new();
     for _ in 0..iterations {
-        runs.push(
-            execution::direct(project, flow, input.clone(), Some(Engine::Rust), false).await?,
-        );
+        runs.push(execution::direct(project, flow, input.clone(), Some(engine), false).await?);
     }
     let mut samples: Vec<_> = runs
         .iter()
-        .filter_map(|run| run["outcomes"]["rust"]["executionMs"].as_u64())
+        .filter_map(|run| run["outcomes"][outcome]["executionMs"].as_u64())
         .collect();
     samples.sort_unstable();
     Ok(

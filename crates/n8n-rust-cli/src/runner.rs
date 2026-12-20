@@ -355,7 +355,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-n8n-rust-runtime = {{ path = {runtime}, version = "=0.1.0", default-features = false, features = ["testing"] }}
+n8n-rust-runtime = {{ path = {runtime}, version = "=0.1.0", default-features = false, features = ["testing", "openrouter"] }}
 serde = {{ version = "1", features = ["derive"] }}
 serde_json = "1"
 tokio = {{ version = "1", features = ["macros", "rt"] }}
@@ -435,7 +435,7 @@ fn write_cache(project: &Project, path: &Path, bytes: impl AsRef<[u8]>) -> Resul
 }
 
 fn cargo_output(project: &Project, command: &mut Command, log: &Path) -> Result<()> {
-    let output = command.output()?;
+    let output = command.env_remove("OPENROUTER_API_KEY").output()?;
     let bytes = [output.stdout, output.stderr].concat();
     write_cache(project, log, &bytes)?;
     if !output.status.success() {
@@ -461,7 +461,22 @@ fn dispatch(
         return Err(error("Generated output changed before runner dispatch"));
     }
     verified(project, &built.path, &built.executable_digest)?;
-    let mut child = Command::new(&built.path)
+    let mut child = Command::new(&built.path);
+    child
+        .env_remove("OPENROUTER_API_KEY")
+        .env_remove("N8N_RUST_RUNNER_OPENROUTER_KEY")
+        .env_remove("N8N_RUST_RUNNER_OPENROUTER_BASE");
+    if matches!(action, Action::ExecuteLive { .. }) {
+        let key = project
+            .lab_execution
+            .api_key()
+            .ok_or_else(|| error("Configure OPENROUTER_API_KEY for live Rust labs"))?;
+        child.env("N8N_RUST_RUNNER_OPENROUTER_KEY", key).env(
+            "N8N_RUST_RUNNER_OPENROUTER_BASE",
+            project.lab_execution.provider_base()?,
+        );
+    }
+    let mut child = child
         .current_dir(&project.root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -670,6 +685,13 @@ impl<'a> Session<'a> {
                 slug: slug.into(),
                 input,
                 responses: scenario.responses,
+                trace,
+            }
+        } else if self.generation.live_prompts && self.project.lab_execution.api_key().is_some() {
+            Action::ExecuteLive {
+                slug: slug.into(),
+                input,
+                prompt_root: self.project.prompts.clone(),
                 trace,
             }
         } else {

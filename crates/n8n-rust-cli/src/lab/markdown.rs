@@ -343,11 +343,64 @@ fn parse_expectations_table(
     Ok(expectations)
 }
 
-/// A deterministic check compares a field with a JSON literal.
+pub(crate) enum ValuePredicate {
+    Equal(serde_json::Value),
+    Below(f64),
+    Above(f64),
+    Empty,
+}
+
+impl ValuePredicate {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        use ValuePredicate::*;
+        if let Ok(value) = serde_json::from_str(text) {
+            return Some(Equal(value));
+        }
+        let phrase = text.trim().to_ascii_lowercase();
+        let phrase = phrase.strip_prefix("should be ").unwrap_or(&phrase);
+        if phrase == "empty or undefined" {
+            return Some(Empty);
+        }
+        let phrase = phrase
+            .strip_prefix("low, ")
+            .or_else(|| phrase.strip_prefix("high, "))
+            .unwrap_or(phrase);
+        for (prefix, predicate) in [("below ", Below as fn(f64) -> Self), ("above ", Above)] {
+            if let Some(number) = phrase.strip_prefix(prefix) {
+                return number
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite())
+                    .map(predicate);
+            }
+        }
+        if text.trim().to_ascii_lowercase().starts_with("should be ") {
+            let literal = &text.trim()["should be ".len()..];
+            return serde_json::from_str(literal).ok().map(Equal);
+        }
+        None
+    }
+
+    pub(crate) fn matches(&self, actual: Option<&serde_json::Value>) -> bool {
+        use ValuePredicate::*;
+        match self {
+            Equal(expected) => actual == Some(expected),
+            Below(limit) => actual
+                .and_then(serde_json::Value::as_f64)
+                .is_some_and(|n| n < *limit),
+            Above(limit) => actual
+                .and_then(serde_json::Value::as_f64)
+                .is_some_and(|n| n > *limit),
+            Empty => actual.is_none_or(|value| value.is_null() || value.as_str() == Some("")),
+        }
+    }
+}
+
 fn validate_value_predicate(field: &str, expectation: &str) -> Result<(), LabParseError> {
-    serde_json::from_str::<serde_json::Value>(expectation)
+    ValuePredicate::parse(expectation)
         .map(|_| ())
-        .map_err(|_| LabParseError::BadValuePredicate {
+        .ok_or_else(|| LabParseError::BadValuePredicate {
             title: String::new(),
             field: field.into(),
             expectation: expectation.into(),

@@ -64,7 +64,7 @@ fn read_input(
     }
 }
 
-fn contract(
+pub(crate) fn contract(
     project: &Project,
     flow: &Flow,
     live_prompts: bool,
@@ -235,6 +235,17 @@ pub async fn direct(
     engine: Option<Engine>,
     trace: bool,
 ) -> Result<Value> {
+    direct_lab_model(project, slug, source, engine, trace, None).await
+}
+
+pub(crate) async fn direct_lab_model(
+    project: &Project,
+    slug: &str,
+    source: InputSource,
+    engine: Option<Engine>,
+    trace: bool,
+    model: Option<&str>,
+) -> Result<Value> {
     let rust = !matches!(engine, Some(Engine::N8n));
     let hosted = !matches!(engine, Some(Engine::Rust));
     let flow = project
@@ -257,16 +268,59 @@ pub async fn direct(
     } else {
         None
     };
-    let (input, scenario, live_prompts) = read_input(project, flow, source)?;
+    let lab_input = matches!(&source, InputSource::Test(_));
+    let (mut input, scenario, live_prompts) = read_input(project, flow, source)?;
     let (contract, revision, prompt_identity) = contract(project, flow, live_prompts)?;
+    let mut warnings = Vec::new();
+    if lab_input {
+        let declarations = input
+            .as_object()
+            .ok_or_else(|| error("Expected lab variables"))?;
+        let (mut inputs, ignored) = crate::lab::inputs::for_contract(declarations, &contract);
+        if let Some(model) = model {
+            inputs.insert("model".into(), Value::String(model.into()));
+        }
+        input = Value::Object(inputs);
+        if !ignored.is_empty() {
+            warnings.push(format!(
+                "Lab variables outside the workflow contract: {}",
+                ignored.join(", ")
+            ));
+        }
+    }
     let resolved = contract
         .resolve(&input)
         .map_err(|error| CliError::message(error.to_string()))?;
-    let (payload, omitted) = if hosted {
+    let (mut payload, omitted) = if hosted {
         hosted_input(flow, &resolved)?
     } else {
         (Value::Null, Vec::new())
     };
+    if hosted
+        && lab_input
+        && project.lab_execution.hosted_local_prompts
+        && let Some(prompt) = resolved.get("prompts").and_then(Value::as_str)
+    {
+        let url =
+            reqwest::Url::parse(project.hosted()?.0).map_err(|_| error("Invalid n8n host URL"))?;
+        if !crate::project::is_loopback(&url) {
+            return Err(error(
+                "Local prompt paths are available only for loopback n8n",
+            ));
+        }
+        let path = project.checked_path(&project.prompts.join(prompt))?;
+        if !path.starts_with(&project.prompts) || !path.is_file() {
+            return Err(error(
+                "The hosted lab prompt is outside the configured prompts directory or missing",
+            ));
+        }
+        let path = path.to_string_lossy().replace('\\', "/");
+        payload["prompts"] = if let Some(unc) = path.strip_prefix("//?/UNC/") {
+            format!("//{unc}").into()
+        } else {
+            path.strip_prefix("//?/").unwrap_or(&path).into()
+        };
+    }
     let session = if rust {
         Some(runner::Session::prepare(project, live_prompts)?)
     } else {
@@ -309,7 +363,6 @@ pub async fn direct(
                 .map(|index| json!({"rust":local.get(index),"n8n":remote.get(index)}))
         });
     let mut changes = Vec::new();
-    let mut warnings = Vec::new();
     let status = if rust && hosted {
         let local = &outcomes["rust"];
         let remote = &outcomes["n8n"];
@@ -354,7 +407,8 @@ pub async fn direct(
     Ok(
         json!({"protocol":1,"runId":format!("{}-{}",std::process::id(),start.as_nanos()),"flow":slug,
         "inputFingerprint":digest(&serde_json::to_vec(&sort_keys(&resolved))?),
-        "provider":if rust{"offline"}else{"hosted"},"status":status,"ok":matches!(status,"match"|"success"),
+        "model":if lab_input {resolved.get("model").cloned()} else {None},
+        "provider":if !rust {"hosted"} else if lab_input && project.lab_execution.api_key().is_some() {"openrouter"} else {"offline"},"status":status,"ok":matches!(status,"match"|"success"),
         "outcomes":outcomes,"differences":changes,"ignoredFields":flow.compare_ignore,"firstDifferingNode":first_differing_node,"warnings":warnings}),
     )
 }

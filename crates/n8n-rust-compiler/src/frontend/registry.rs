@@ -121,11 +121,13 @@ fn predicate(p: &Params) -> Issues {
             Some("boolean") => matches!(op, "true" | "false" | "equals" | "notEquals"),
             Some("number") => matches!(op, "gt" | "gte" | "lt" | "lte" | "equals" | "notEquals"),
             Some("string") => matches!(op, "equals" | "notEquals" | "contains"),
+            Some("array") => matches!(op, "empty" | "notEmpty"),
             _ => false,
         };
         if !supported
             || c.get("leftValue").is_none()
-            || (!matches!(op, "true" | "false") && c.get("rightValue").is_none())
+            || (!matches!(op, "true" | "false" | "empty" | "notEmpty")
+                && c.get("rightValue").is_none())
         {
             errors.push((
                 format!("conditions.conditions[{i}]"),
@@ -140,9 +142,9 @@ fn decision(p: &Params) -> Issues {
     if !p
         .get("model")
         .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty() && !s.starts_with('='))
+        .is_some_and(|s| !s.is_empty())
     {
-        errors.push(("model".into(), "Expected literal model".into()));
+        errors.push(("model".into(), "Expected a model name or expression".into()));
     }
     for field in ["state", "questions"] {
         if !p.get(field).is_some_and(|v| v.is_object() || v.is_string()) {
@@ -177,9 +179,11 @@ pub fn lookup(name: &str, version: f64) -> Option<Entry> {
         }),
         "n8n-nodes-base.crypto@1" => (json!({}), |p| {
             if p.get("action").and_then(Value::as_str) == Some("generate")
-                && p.get("type").and_then(Value::as_str) == Some("uuid")
+                && ["type", "encodingType"]
+                    .iter()
+                    .all(|key| p.get(*key).is_none_or(|value| value == "uuid"))
             {
-                allowed(p, &["action", "type", "dataPropertyName"])
+                allowed(p, &["action", "type", "encodingType", "dataPropertyName"])
             } else {
                 vec![("type".into(), "expected generate uuid".into())]
             }
@@ -209,6 +213,7 @@ pub fn lookup(name: &str, version: f64) -> Option<Entry> {
                         "contentType",
                         "specifyBody",
                         "jsonBody",
+                        "bodyParameters",
                         "options",
                     ],
                 )
@@ -216,7 +221,7 @@ pub fn lookup(name: &str, version: f64) -> Option<Entry> {
         }
         "@n8n/n8n-nodes-langchain.agent@3" | "@n8n/n8n-nodes-langchain.chainLlm@1.7" => {
             (json!({}), |p| {
-                allowed(
+                let mut errors = allowed(
                     p,
                     &[
                         "promptType",
@@ -224,8 +229,16 @@ pub fn lookup(name: &str, version: f64) -> Option<Entry> {
                         "options",
                         "messages",
                         "hasOutputParser",
+                        "batching",
                     ],
-                )
+                );
+                if p.get("batching").is_some_and(|value| value != &json!({})) {
+                    errors.push((
+                        "batching".into(),
+                        "Only default batching is supported".into(),
+                    ));
+                }
+                errors
             })
         }
         "@n8n/n8n-nodes-langchain.lmChatOpenRouter@1" => {

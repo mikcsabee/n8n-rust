@@ -59,9 +59,11 @@ impl Stub {
                 let mut input = vec![0; size];
                 reader.read_exact(&mut input).unwrap();
                 let body = serde_json::from_slice(&input).unwrap_or(Value::Null);
-                seen.lock()
-                    .unwrap()
-                    .push((first.clone(), headers.to_ascii_lowercase(), body));
+                seen.lock().unwrap().push((
+                    first.clone(),
+                    headers.to_ascii_lowercase(),
+                    body.clone(),
+                ));
                 let mode_now = *mode.lock().unwrap();
                 let mut status = "200 OK";
                 let export;
@@ -82,6 +84,15 @@ impl Stub {
                         export = workflow.to_string();
                         &export
                     }
+                } else if first.starts_with("POST /webhook/test/judge ") {
+                    let rows = body["expectations"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|question| json!({"key":question["key"],"score":0.97}))
+                        .collect::<Vec<_>>();
+                    export = serde_json::to_string(&rows).unwrap();
+                    &export
                 } else if first.starts_with("GET /api/v1/executions/abc?")
                     && mode_now == "node-error"
                 {
@@ -160,10 +171,15 @@ impl Fixture {
         fs::write(path, bytes).unwrap();
     }
     fn cli(&self, args: &[&str], input: Option<&str>, exit: i32) -> Value {
+        self.cli_at("project.toml", args, input, exit)
+    }
+
+    fn cli_at(&self, config: &str, args: &[&str], input: Option<&str>, exit: i32) -> Value {
         let mut child = Command::new(env!("CARGO_BIN_EXE_n8n-rust"))
             .current_dir(&self.0)
             .env_remove("N8N_API_KEY")
-            .args(["--project", "project.toml", "--json"])
+            .env_remove("OPENROUTER_API_KEY")
+            .args(["--project", config, "--json"])
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -396,18 +412,19 @@ fn management_sync_stages_all_exports_and_publishes_together() {
             "\nconformance = false\nsync_id = \"two\"\n[n8n]\nhost = {:?}\napi_key = \"scope-test-key\"\n",
             stub.base
         );
+    let config = "settings/project.toml";
     fixture.put(
-        "project.toml",
-        spec.replace("project_root = \".\"", "project_root = \"project\""),
+        config,
+        spec.replace("project_root = \".\"", "project_root = \"../project\""),
     );
-    fixture.cli(&["compile", "--strict"], None, 0);
+    fixture.cli_at(config, &["compile", "--strict"], None, 0);
     let path = fixture.0.join("project/examples/flows/parcel.n8n.json");
     let other = fixture.0.join("project/examples/flows/routing.n8n.json");
     let manifest = fixture.0.join("project/examples/generated/manifest.json");
     let original = fs::read(&path).unwrap();
     let previous = fs::read(&manifest).unwrap();
     stub.mode("sync-failure");
-    let failure = fixture.cli(&["sync"], None, 1);
+    let failure = fixture.cli_at(config, &["sync"], None, 1);
     assert_eq!(failure["downloaded"], json!(["parcel"]));
     assert!(failure.get("compile").is_none());
     assert_eq!(failure["published"], false);
@@ -429,14 +446,14 @@ fn management_sync_stages_all_exports_and_publishes_together() {
             .share_mode(1)
             .open(&other)
             .unwrap();
-        let failure = fixture.cli(&["sync"], None, 1);
+        let failure = fixture.cli_at(config, &["sync"], None, 1);
         assert_eq!(failure["published"], false);
         drop(held);
         assert_eq!(fs::read(&path).unwrap(), original);
         assert_eq!(fs::read(&manifest).unwrap(), previous);
         assert_eq!(stub.take().len(), 2);
     }
-    let synced = fixture.cli(&["sync"], None, 0);
+    let synced = fixture.cli_at(config, &["sync"], None, 0);
     assert_eq!(synced["published"], true);
     assert!(synced["build"].is_null());
     let exported: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
@@ -446,7 +463,7 @@ fn management_sync_stages_all_exports_and_publishes_together() {
     assert_eq!(exported["id"], "two");
     assert_ne!(fs::read(&manifest).unwrap(), previous);
     assert_eq!(stub.take().len(), 2);
-    fixture.cli(&["compile", "--check", "--strict"], None, 0);
+    fixture.cli_at(config, &["compile", "--check", "--strict"], None, 0);
 }
 
 #[test]
@@ -469,13 +486,23 @@ cases = "cases"
 [n8n]
 host = "{}"
 api_key = "scope-test-key"
+[lab_execution]
+hosted_local_prompts = true
+hosted_judge_flow = "judge"
 [[flows]]
 slug = "hosted"
 label = "Hosted contract"
 compile = false
+lab = true
 webhook = "test/only"
 webhook_response = "object"
 input_contract = "contract.json"
+[[flows]]
+slug = "judge"
+label = "Lab judge"
+compile = false
+webhook = "test/judge"
+webhook_response = "full_array"
 "#,
             stub.base
         ),
@@ -486,9 +513,19 @@ input_contract = "contract.json"
             {"name":"flag","required":true,"ty":"boolean"},
             {"name":"credentials","required":false,"ty":"json"},
             {"name":"filename","required":false,"ty":"string"},
-            {"name":"responses","required":false,"ty":"json"}
+            {"name":"responses","required":false,"ty":"json"},
+            {"name":"prompts","required":false,"ty":"string"}
         ]})
         .to_string(),
+    );
+    fixture.put(
+        "labs/hosted.md",
+        "# Shared\n\n```globals\nconst unused = false;\n```\n\n# Sample\n\n```vars\nconst helper = false;\nconst flag = helper;\nconst prompts = \"sample.md\";\n```\n\n| Field | Expectation | Check |\n| --- | --- | --- |\n| absent | empty or undefined | value |\n| text | should read naturally | semantic |\n",
+    );
+    fixture.put("prompts/sample.md", "# Sample\n");
+    fixture.put(
+        "flows/hosted.n8n.json",
+        include_str!("../../../examples/flows/parcel.n8n.json"),
     );
     let args = ["run", "--engine", "n8n", "--flow", "hosted", "--input", "-"];
     let result=fixture.cli(&args,Some(r#"{"flag":false,"credentials":{"apiKey":"private"},"filename":"/local/only","responses":[{}]}"#),0);
@@ -503,4 +540,23 @@ input_contract = "contract.json"
     assert!(!fixture.0.join("tmp_output").exists());
     fixture.cli(&args, Some(r#"{"flag":"false"}"#), 2);
     assert!(stub.take().is_empty());
+    fixture.cli(&args, Some(r#"{"flag":false,"helper":false}"#), 2);
+    assert!(stub.take().is_empty());
+
+    let lab = [
+        "lab", "run", "--engine", "n8n", "--flow", "hosted", "--test", "Sample",
+    ];
+    let result = fixture.cli(&lab, None, 0);
+    let calls = stub.take();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].2["flag"], false);
+    assert!(calls[0].2.get("unused").is_none());
+    assert!(std::path::Path::new(calls[0].2["prompts"].as_str().unwrap()).is_absolute());
+    assert!(calls[1].0.starts_with("POST /webhook/test/judge "));
+    assert_eq!(result["results"][0]["checks"][0]["status"], "pass");
+    assert_eq!(result["results"][0]["checks"][1]["score"], 0.97);
+    stub.mode("malformed");
+    let failed = fixture.cli(&lab, None, 1);
+    assert_eq!(failed["results"][0]["run"]["ok"], false);
+    assert_eq!(failed["results"][0]["checks"][0]["status"], "incomplete");
 }

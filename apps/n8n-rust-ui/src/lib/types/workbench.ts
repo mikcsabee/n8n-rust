@@ -7,7 +7,7 @@ export type Input =
   | { kind: 'json'; value: Record<string, unknown> }
   | { kind: 'scenario'; id: string }
   | { kind: 'test'; title: string };
-export type JobRequest = { flow: string; action: Action; input?: Input; trace?: boolean; confirmLive?: boolean };
+export type JobRequest = { flow: string; action: Action; input?: Input; trace?: boolean; hosted?: boolean; confirmLive?: boolean };
 export type Capability = { enabled: boolean; reason?: string };
 export type CatalogFlow = {
   slug: string; label: string; scenarios: string[]; lab: boolean; actions: Record<Action, Capability>;
