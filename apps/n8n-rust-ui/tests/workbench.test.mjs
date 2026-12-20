@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -140,6 +140,14 @@ test('packaged workbench uses the selected CLI, isolates sessions and preserves 
       throw new Error('Job did not finish');
     }
 
+    const labInput={kind:'test',title:labCases[0].title};
+    const generated=await finish(await submit('compile'));
+    assert.equal(generated.exitCode,0,JSON.stringify(generated));
+    const unbuiltLab=await finish(await submit('lab',{input:labInput}));
+    assert.equal(unbuiltLab.exitCode,1,JSON.stringify(unbuiltLab));
+    assert.match(unbuiltLab.result.results[0].run.error,/No current Rust runner/);
+    assert.equal(unbuiltLab.phases.build,'skipped');
+
     const syncJobId=await submit('sync',{confirmLive:true});
     assert.equal((await request('/api/jobs/'+syncJobId,{cookie:cookieB})).status,404);
     const successfulSync=await finish(syncJobId);
@@ -169,8 +177,13 @@ test('packaged workbench uses the selected CLI, isolates sessions and preserves 
 
     const compiled=await finish(await submit('compiled',{input,trace:true}));
     assert.equal(compiled.exitCode,0,JSON.stringify(compiled));
-    const labRun=await finish(await submit('lab',{input:{kind:'test',title:labCases[0].title}}));
+    const labRun=await finish(await submit('lab',{input:labInput}));
     assert.equal(labRun.exitCode,0,JSON.stringify(labRun));
+    assert.equal(labRun.phases.build,'skipped');
+    assert.equal(labRun.result.results[0].run.outcomes.rust.reused,true);
+    const labTiming=await finish(await submit('perf',{input:labInput}));
+    assert.equal(labTiming.exitCode,0,JSON.stringify(labTiming));
+    assert.ok(labTiming.result.runs.every(run => run.outcomes.rust.reused));
     const performance=await finish(await submit('perf',{input}));
     assert.equal(performance.exitCode,0,JSON.stringify(performance));
     assert.equal(requests,0);
@@ -211,6 +224,25 @@ test('packaged workbench uses the selected CLI, isolates sessions and preserves 
     const saved=await request('/api/prompt?flow=parcel',{cookie:cookieA,body:{text:prompt.text+'\nUpdated locally.\n'}});
     assert.equal(saved.status,200,await saved.clone().text());
     assert.match(await readFile(join(sibling,'examples','flows','parcel.md'),'utf8'),/Updated locally/);
+    const editedPromptLab=await finish(await submit('lab',{input:labInput}));
+    assert.equal(editedPromptLab.exitCode,0,JSON.stringify(editedPromptLab));
+    assert.equal(editedPromptLab.result.results[0].run.outcomes.rust.reused,true);
+
+    const exportFile=join(sibling,'examples','flows','parcel.n8n.json');
+    const movedExport=exportFile+'.saved';
+    await rename(exportFile,movedExport);
+    try {
+      await writeFile(config,source.replace(host,'http://127.0.0.1:1'));
+      const snapshotLab=await finish(await submit('lab',{input:labInput}));
+      assert.equal(snapshotLab.exitCode,0,JSON.stringify(snapshotLab));
+      const result=snapshotLab.result.results[0].run.outcomes.rust;
+      assert.equal(result.reused,true);
+      assert.equal(result.revision,labRun.result.results[0].run.outcomes.rust.revision);
+      assert.equal(requests,3);
+      assert.equal(downloads,2);
+    } finally {
+      await rename(movedExport,exportFile);
+    }
 
     await writeFile(config,source.replace('Parcel check','Reloaded project'));
     assert.ok((await (await request('/api/config',{cookie:cookieA})).json()).flows.some(flow => flow.label==='Reloaded project'));

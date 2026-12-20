@@ -38,9 +38,9 @@ pub async fn lab(
             .as_deref()
             .filter(|models| !models.is_empty())
             .filter(|_| {
-                execution::contract(project, flow, true).is_ok_and(|(contract, _, _)| {
-                    contract.fields.iter().any(|field| field.name == "model")
-                })
+                execution::contract(project, flow, true, matches!(engine, Engine::Rust)).is_ok_and(
+                    |(contract, _, _)| contract.fields.iter().any(|field| field.name == "model"),
+                )
             });
         let tests = data["tests"].as_array().expect("project lab test list");
         for test in tests

@@ -464,6 +464,16 @@ fn management_sync_stages_all_exports_and_publishes_together() {
     assert_ne!(fs::read(&manifest).unwrap(), previous);
     assert_eq!(stub.take().len(), 2);
     fixture.cli_at(config, &["compile", "--check", "--strict"], None, 0);
+
+    fs::remove_file(fixture.0.join("project/examples/flows/parcel.n8n.json")).unwrap();
+    let restored = fixture.cli_at(config, &["sync"], None, 0);
+    assert_eq!(restored["published"], true);
+    assert!(
+        fixture
+            .0
+            .join("project/examples/flows/parcel.n8n.json")
+            .is_file()
+    );
 }
 
 #[test]

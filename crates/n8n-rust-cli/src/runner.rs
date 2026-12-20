@@ -32,14 +32,19 @@ struct Generation {
     digest: String,
     manifest: publication::Manifest,
     live_prompts: bool,
+    compiled_snapshot: bool,
 }
 
 impl Generation {
     fn open(project: &Project) -> Result<Self> {
-        Self::open_with_prompts(project, false)
+        Self::open_for_execution(project, false, false)
     }
 
-    fn open_with_prompts(project: &Project, live_prompts: bool) -> Result<Self> {
+    fn open_for_execution(
+        project: &Project,
+        live_prompts: bool,
+        compiled_snapshot: bool,
+    ) -> Result<Self> {
         if publication::read(project, &Writer::directory(project).join("pending.json"))?.is_some() {
             return Err(error("Generated output has an interrupted publication"));
         }
@@ -52,7 +57,9 @@ impl Generation {
             }
         }
         for (name, expected) in &manifest.inputs {
-            let path = if let Some(name) = name.strip_prefix("workflows/") {
+            let path = if let Some(name) = name.strip_prefix("workflows/")
+                && !compiled_snapshot
+            {
                 project.workflows.join(name)
             } else if let Some(name) = name.strip_prefix("prompts/")
                 && !live_prompts
@@ -72,6 +79,7 @@ impl Generation {
             digest: digest(&bytes),
             manifest,
             live_prompts,
+            compiled_snapshot,
         })
     }
 
@@ -121,6 +129,18 @@ struct Built {
     fingerprint: String,
     executable_digest: String,
     reused: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BuildPolicy {
+    AllowBuild,
+    ReuseOnly,
+}
+
+fn runner_not_built() -> CliError {
+    error(
+        "No current Rust runner. Sync and rebuild the project, or run `n8n-rust runner describe` after compiling.",
+    )
 }
 
 fn development_runtime() -> Result<PathBuf> {
@@ -244,7 +264,6 @@ fn build_identity(project: &Project, generation: &Generation) -> Result<(String,
         project.root,
         project.output,
         generation.digest,
-        generation.live_prompts,
         TOOLCHAIN,
         std::env::consts::ARCH,
         std::env::consts::OS,
@@ -259,7 +278,7 @@ fn build_identity(project: &Project, generation: &Generation) -> Result<(String,
     Ok((fingerprint, runtime))
 }
 
-fn build(project: &Project, generation: &Generation) -> Result<Built> {
+fn build(project: &Project, generation: &Generation, policy: BuildPolicy) -> Result<Built> {
     let (fingerprint, runtime) = build_identity(project, generation)?;
     let directory = project.root.join("tmp_output").join(&fingerprint[..24]);
     if project.checked_path(&directory)? != directory
@@ -268,17 +287,26 @@ fn build(project: &Project, generation: &Generation) -> Result<Built> {
     {
         return Err(error("Invalid runner cache directory"));
     }
-    fs::create_dir_all(&directory)?;
+    if policy == BuildPolicy::AllowBuild {
+        fs::create_dir_all(&directory)?;
+    }
     let lock = directory.join("build.lock");
     if project.checked_path(&lock)? != lock {
         return Err(error("Invalid runner lock"));
     }
     let lock = OpenOptions::new()
-        .create(true)
+        .create(policy == BuildPolicy::AllowBuild)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(lock)?;
+        .open(lock)
+        .map_err(|failure| {
+            if policy == BuildPolicy::ReuseOnly && failure.kind() == std::io::ErrorKind::NotFound {
+                runner_not_built()
+            } else {
+                failure.into()
+            }
+        })?;
     lock.lock()?;
     let package = project
         .runner
@@ -327,6 +355,9 @@ fn build(project: &Project, generation: &Generation) -> Result<Built> {
             executable_digest: receipt.executable,
             reused: true,
         });
+    }
+    if policy == BuildPolicy::ReuseOnly {
+        return Err(runner_not_built());
     }
     if publication::read(project, &path)?.is_some() {
         fs::remove_file(&path)?;
@@ -454,7 +485,11 @@ fn dispatch(
     built: &Built,
     action: Action,
 ) -> Result<ResultBody> {
-    let latest = Generation::open_with_prompts(project, generation.live_prompts)?;
+    let latest = Generation::open_for_execution(
+        project,
+        generation.live_prompts,
+        generation.compiled_snapshot,
+    )?;
     if latest.digest != generation.digest
         || build_identity(project, &latest)?.0 != built.fingerprint
     {
@@ -555,7 +590,7 @@ fn dispatch(
 pub fn describe(project: &Project) -> Result<Value> {
     let _lock = Writer::read_lock(project)?;
     let generation = Generation::open(project)?;
-    let built = build(project, &generation)?;
+    let built = build(project, &generation, BuildPolicy::AllowBuild)?;
     let ResultBody::Metadata { flows } = dispatch(project, &generation, &built, Action::Metadata)?
     else {
         return Err(error("Unexpected runner metadata reply"));
@@ -594,7 +629,7 @@ pub fn replay(project: &Project, slug: &str, case: &str, trace: bool) -> Result<
             "Recording workflow digest does not match the generation",
         ));
     }
-    let built = build(project, &generation)?;
+    let built = build(project, &generation, BuildPolicy::AllowBuild)?;
     let action = Action::Replay {
         slug: slug.into(),
         input: scenario.inputs,
@@ -643,11 +678,20 @@ pub(crate) struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    pub(crate) fn prepare(project: &'a Project, live_prompts: bool) -> Result<Self> {
+    pub(crate) fn prepare(
+        project: &'a Project,
+        live_prompts: bool,
+        compiled_snapshot: bool,
+    ) -> Result<Self> {
         let lock = Writer::read_lock(project)?;
-        let generation = Generation::open_with_prompts(project, live_prompts)?;
+        let generation = Generation::open_for_execution(project, live_prompts, compiled_snapshot)?;
         let start = Instant::now();
-        let built = build(project, &generation)?;
+        let policy = if live_prompts {
+            BuildPolicy::ReuseOnly
+        } else {
+            BuildPolicy::AllowBuild
+        };
+        let built = build(project, &generation, policy)?;
         Ok(Self {
             project,
             _lock: lock,
@@ -655,6 +699,10 @@ impl<'a> Session<'a> {
             built,
             build_ms: crate::engine::millis(start),
         })
+    }
+
+    pub(crate) fn manifest(&self) -> &publication::Manifest {
+        &self.generation.manifest
     }
 
     pub(crate) fn validate(&self, slug: &str, input: Value) -> Result<Value> {

@@ -209,6 +209,15 @@ impl Project {
         resolve(&self.root, relative)
     }
     pub fn load(explicit: Option<PathBuf>) -> Result<Self> {
+        Self::load_config(explicit, true)
+    }
+
+    /// Browsing the catalog and using compiled snapshots do not require exports.
+    pub fn load_catalog(explicit: Option<PathBuf>) -> Result<Self> {
+        Self::load_config(explicit, false)
+    }
+
+    fn load_config(explicit: Option<PathBuf>, require_exports: bool) -> Result<Self> {
         let file = locate(explicit)?.canonicalize()?;
         let data = fs::read_to_string(&file)?;
         let spec: File = toml::from_str(&data).map_err(|e: toml::de::Error| {
@@ -300,7 +309,11 @@ impl Project {
                 config.skip.push(s.clone())
             }
             for (enabled, dir, suffix) in [
-                (f.compile || f.record() || f.lab, &workflows, "n8n.json"),
+                (
+                    require_exports && (f.compile || f.record() || f.lab),
+                    &workflows,
+                    "n8n.json",
+                ),
                 (f.lab, &labs, "md"),
             ] {
                 if enabled && !resolve(dir, Path::new(&format!("{s}.{suffix}")))?.is_file() {

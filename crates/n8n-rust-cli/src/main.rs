@@ -152,7 +152,40 @@ fn execute(args: Args) -> Result<serde_json::Value, CliError> {
     {
         return n8n_rust_cli::compile::discover(dir, *strict, flows);
     }
-    let load = || Project::load(args.project);
+    use n8n_rust_cli::engine::Engine;
+    let catalog_only = match &args.command {
+        Command::Project { .. }
+        | Command::Sync { .. }
+        | Command::LabParse { .. }
+        | Command::Lab {
+            command: LabAction::Parse { .. },
+        }
+        | Command::Full => true,
+        Command::Lab {
+            command:
+                LabAction::Run {
+                    engine: Engine::Rust,
+                    ..
+                },
+        } => true,
+        Command::Run {
+            engine: Engine::Rust,
+            input,
+        }
+        | Command::Perf {
+            engine: Engine::Rust,
+            input,
+            ..
+        } => input.test.is_some(),
+        _ => false,
+    };
+    let load = || {
+        if catalog_only {
+            Project::load_catalog(args.project)
+        } else {
+            Project::load(args.project)
+        }
+    };
     Ok(match args.command {
         Command::Run { engine, input } => tokio::runtime::Builder::new_current_thread()
             .enable_all()

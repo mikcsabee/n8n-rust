@@ -68,8 +68,17 @@ pub(crate) fn contract(
     project: &Project,
     flow: &Flow,
     live_prompts: bool,
+    compiled_snapshot: bool,
 ) -> Result<(InputContract, Option<String>, Option<String>)> {
     let _lock = Writer::read_lock(project)?;
+    if compiled_snapshot {
+        return compiled_contract(
+            project,
+            flow,
+            &publication::existing(project)?,
+            live_prompts,
+        );
+    }
     let source =
         project.checked_path(&project.workflows.join(format!("{}.n8n.json", flow.slug)))?;
     let revision = if source.is_file() {
@@ -98,6 +107,19 @@ pub(crate) fn contract(
             "Generated input contract uses older compiler settings",
         ));
     }
+    compiled_contract(project, flow, &manifest, live_prompts)
+}
+
+fn compiled_contract(
+    project: &Project,
+    flow: &Flow,
+    manifest: &publication::Manifest,
+    live_prompts: bool,
+) -> Result<(InputContract, Option<String>, Option<String>)> {
+    let revision = manifest
+        .inputs
+        .get(&format!("workflows/{}.n8n.json", flow.slug))
+        .cloned();
     let bytes=publication::read(project,&project.output.join("contracts.json"))?
         .filter(|data|manifest.files.get("contracts.json")==Some(&digest(data)))
         .ok_or_else(||error("No verified generated input contract. Compile the flow or configure input_contract."))?;
@@ -269,8 +291,17 @@ pub(crate) async fn direct_lab_model(
         None
     };
     let lab_input = matches!(&source, InputSource::Test(_));
+    let compiled_snapshot = rust && !hosted && lab_input;
     let (mut input, scenario, live_prompts) = read_input(project, flow, source)?;
-    let (contract, revision, prompt_identity) = contract(project, flow, live_prompts)?;
+    let snapshot = if compiled_snapshot {
+        Some(runner::Session::prepare(project, live_prompts, true)?)
+    } else {
+        None
+    };
+    let (contract, revision, prompt_identity) = match &snapshot {
+        Some(session) => compiled_contract(project, flow, session.manifest(), live_prompts)?,
+        None => contract(project, flow, live_prompts, false)?,
+    };
     let mut warnings = Vec::new();
     if lab_input {
         let declarations = input
@@ -321,10 +352,10 @@ pub(crate) async fn direct_lab_model(
             path.strip_prefix("//?/").unwrap_or(&path).into()
         };
     }
-    let session = if rust {
-        Some(runner::Session::prepare(project, live_prompts)?)
+    let session = if rust && snapshot.is_none() {
+        Some(runner::Session::prepare(project, live_prompts, false)?)
     } else {
-        None
+        snapshot
     };
     let resolved = if let Some(session) = &session {
         session.validate(slug, resolved)?

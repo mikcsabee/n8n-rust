@@ -97,7 +97,8 @@ export async function submit(owner: string, payload: unknown): Promise<Job> {
     if (oldestFinished) jobs.delete(oldestFinished[0]);
   }
   const id = randomUUID();
-  const stages = body.hosted ? ['execution'] : selectedPhases[action];
+  const stages = body.hosted || action === 'lab' || (action === 'perf' && source?.kind === 'test')
+    ? ['execution'] : selectedPhases[action];
   const phases = Object.fromEntries(phaseNames.map(phase => [phase, stages.includes(phase) ? 'pending' : 'skipped']));
   phases[stages[0]] = 'running';
   const job: Job = { id, flow:flow.slug, action, status:'running', exitCode:null, phases };
@@ -133,10 +134,6 @@ function phaseResult(job:Job) {
       const runs = Array.isArray(result.results)
         ? result.results.map(entry => object(object(entry)?.run)).filter(run => run !== undefined)
         : [];
-      if (job.phases.build !== 'skipped') {
-        job.phases.build = runs.some(run => object(object(run.outcomes)?.rust)?.buildMs !== undefined)
-          ? 'complete' : 'unavailable';
-      }
       job.phases.execution = runs.length > 0 && runs.every(run => run.ok === true) ? 'complete' : 'failed';
       break;
     }

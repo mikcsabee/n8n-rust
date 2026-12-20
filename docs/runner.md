@@ -15,6 +15,8 @@ The runner reads JSON from stdin and returns one reply on stdout. Protocol versi
 
 The CLI verifies source and prompt freshness before dispatch. Replay compares the normalized requests and terminal result or attributed failing node against existing fixtures. Exit 0 means match, 1 means difference and 2 means incomplete. Replay preserves the fixture bytes.
 
+Named Rust lab tests and lab timing runs use the generated contract and executable from the last successful build. They read the current prompt files from disk. A change to n8n or to a local workflow export takes effect after a new Sync and rebuild. If the compiled artifacts or matching runner are missing, the lab reports a rebuild is needed.
+
 ## Builds
 
 The generated runner uses the development runtime by path and exact version. Cargo resolves its lockfile offline, then builds with locked dependencies under `tmp_output/<fingerprint-prefix>`. The cache entry contains the full fingerprint, executable and lockfile digests, build logs and target directory. The abbreviated directory name keeps MSVC linker paths short. Concurrent jobs share a file lock for the build. A cached binary must confirm its full identity before the CLI accepts its result.
